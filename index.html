@@ -23,7 +23,7 @@ pre{background:var(--page-soft);margin:0;border:1px solid var(--page-line);borde
 footer{border-top:1px solid var(--page-line);padding:28px 0 48px;color:var(--page-dim);font-size:14px}footer a{color:inherit}
 .intro{display:grid;grid-template-columns:1fr 300px;gap:32px;align-items:center}
 .intro figure{margin:0;text-align:center}.intro img{width:100%;height:auto;display:block}.intro figcaption{font-size:14px;color:var(--page-dim);font-style:italic;margin-top:4px}
-p code{font:.9em var(--page-mono)}
+p code{font-family:var(--page-mono);font-size:.9em}
 .code{position:relative;margin:1em 0}.code pre{padding-right:48px}
 .copy{position:absolute;top:8px;right:8px;display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--page-line);border-radius:6px;background:var(--page-bg);color:var(--page-dim);cursor:pointer;opacity:0;transition:opacity .15s}
 .code:hover .copy,.copy:focus-visible,.copy.done{opacity:1}.copy:hover{color:var(--page-ink);border-color:var(--page-dim)}.copy.done{color:#1a7f37;border-color:#1a7f37}
@@ -67,7 +67,7 @@ docker exec -it myloop 10km kickoff</pre>
 <section><div class="w">
 <h2>mtv, the monkey televisor</h2>
 <p>mtv is 10km's web console. It shows the loop status at a glance and provides an easy way to control loop state, answer escalations and manage the backlog. It also lets you dive deep, analyze loop history, course correct or, if you like, completely change direction.</p>
-<p>mtv talks to a loop only through the loop's own <code>10km mcp</code>, and changes it only through 10km's commands. It is read-only unless you start it with <code>--allow-actions</code>. A loop can be local, in a container (<code>docker exec</code>) or on another host (<code>ssh</code>), with nothing to install or open on the loop's side.</p>
+<p>mtv reads a loop only through the loop's own <code>10km mcp</code>, and changes it only through the loop's own commands, when started with <code>--allow-actions</code>. The loop can be local, in a container (<code>docker exec</code>) or on another host (<code>ssh</code>), with nothing to install there beyond 10km.</p>
 <pre>pip install git+https://github.com/pingdynasty/mtv
 mtv ~/devel/myloop --open</pre>
 </div></section>
