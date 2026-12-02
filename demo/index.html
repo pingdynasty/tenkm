@@ -1,31 +1,38 @@
 <!DOCTYPE html><html><head><meta charset="UTF-8"><title>mtv demo · tenkm.org</title>
 <meta name="description" content="A read-only snapshot of a 10km agent loop in mtv, the monkey televisor.">
-<link rel="icon" href="data:,">
+<link rel="icon" id="favicon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CjxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjMWIyYTRhIi8+CjxjaXJjbGUgY3g9IjEzIiBjeT0iMzIiIHI9IjgiIGZpbGw9IiNmMmE5M2IiLz48Y2lyY2xlIGN4PSI1MSIgY3k9IjMyIiByPSI4IiBmaWxsPSIjZjJhOTNiIi8+CjxjaXJjbGUgY3g9IjEzIiBjeT0iMzIiIHI9IjQiIGZpbGw9IiNmYmUzYjgiLz48Y2lyY2xlIGN4PSI1MSIgY3k9IjMyIiByPSI0IiBmaWxsPSIjZmJlM2I4Ii8+CjxjaXJjbGUgY3g9IjMyIiBjeT0iMzIiIHI9IjIwIiBmaWxsPSIjZjJhOTNiIi8+CjxwYXRoIGQ9Ik0xOSAzM2MwLTkgNi0xMiAxMy02YzctNiAxMy0zIDEzIDZjMCA4LTYgMTMtMTMgMTNzLTEzLTUtMTMtMTN6IiBmaWxsPSIjZmJlM2I4Ii8+CjxjaXJjbGUgY3g9IjI2IiBjeT0iMzEiIHI9IjIuOCIgZmlsbD0iIzFiMmE0YSIvPjxjaXJjbGUgY3g9IjM4IiBjeT0iMzEiIHI9IjIuOCIgZmlsbD0iIzFiMmE0YSIvPgo8cGF0aCBkPSJNMjYgMzlxNiA1IDEyIDAiIHN0cm9rZT0iIzFiMmE0YSIgc3Ryb2tlLXdpZHRoPSIyLjUiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K" type="image/svg+xml">
 <script src="vendor/echarts.min.js"></script>
 <script src="snapshot.js"></script>
 <script>
 /* Demo: answers mtv's API from window.__MTV_SNAPSHOT. Read-only. */
 (()=>{const real=window.fetch.bind(window);
- const J=(o,st)=>new Response(JSON.stringify(o),{status:st||(o==null?404:200),headers:{'Content-Type':'application/json',ETag:'"snap"'}});
- const page=(R,q)=>{const off=+q.get('offset')||0,lim=+q.get('limit')||50;return {total:R.length,offset:off,rows:R.slice(off,off+lim)}};
+ const J=(o,st)=>new Response(JSON.stringify(o),{status:st||200,headers:{'Content-Type':'application/json',ETag:'"snap"'}});
+ const NF=()=>J({error:'not found'},404),OFF=()=>J({error:'Not in the demo: a read-only snapshot.'},404);
+ const page=(R,q,x)=>{const off=+q.get('offset')||0,lim=Math.min(500,+q.get('limit')||50);return Object.assign({total:R.length,offset:off,rows:R.slice(off,off+lim)},x||{})};
+ const has=(s,v)=>(v||'').toLowerCase().includes(s);
+ const sum=(R,k,d)=>{const v=R.map(r=>r[k]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)*10**d)/10**d:null};
  window.fetch=async(u,o)=>{const url=new URL(u,location.href);if(!url.pathname.includes('/api/'))return real(u,o);const S=window.__MTV_SNAPSHOT;
   if(!S)return J({error:'Demo snapshot (snapshot.js) not loaded.'},500);
   const parts=url.pathname.split('/api/').pop().split('/'),q=url.searchParams;
   if(o&&o.method==='POST')return J({error:'This is a read-only demo: actions are off.'},403);
-  if(parts[0]==='loops')return J({version:S.mtv,loops:[{id:S.live.id,name:S.live.name,escalations:S.live.escalations.filter(x=>x.assignee_role==='operator').length}],actions:S.live.actions});
-  const k=parts[1];
-  if(k==='live'){if(o&&o.headers&&o.headers['If-None-Match']==='"snap"')return new Response(null,{status:304,headers:{ETag:'"snap"'}});return J(S.live)}
+  if(parts[0]==='loops')return J(S.loops);
+  const k=parts[1],id=q.get('id'),s=(q.get('q')||'').toLowerCase();
+  if(k==='live'){const h=o&&o.headers;if(h&&(h['If-None-Match']||(h.get&&h.get('If-None-Match')))==='"snap"')return new Response(null,{status:304,headers:{ETag:'"snap"'}});return J(S.live)}
   if(k==='metrics')return J(S.metrics[q.get('by')]||S.metrics.cycle);
-  if(k==='timeline'){const fr=+q.get('from')||0,to=+q.get('to')||1e12,t=Object.assign({},S.timeline);t.rows=S.timeline.rows.filter(r=>r.e>=fr&&r.s<=to);t.total=t.rows.length;return J(t)}
-  if(k==='cycles'){const s=(q.get('q')||'').toLowerCase();return J(page(S.cycles.rows.filter(c=>!s||(c.headline||'').toLowerCase().includes(s)),q))}
-  if(k==='issues'){const s=(q.get('q')||'').toLowerCase(),ty=q.get('type'),st=q.get('status'),to=q.get('assignee_role'),fr=q.get('assigner_role');
-   return J(page(S.issues.rows.filter(i=>(!ty||ty==='all'||i.type===ty)&&(!st||st==='all'||i.status===st)&&(!to||i.assignee_role===to)&&(!fr||i.assigner_role===fr)&&(!s||(i.title||'').toLowerCase().includes(s)||((S.issue[i.id]||{}).description||'').toLowerCase().includes(s))),q))}
-  if(k==='audits'||k==='docs')return J(S[k]);
-  if(k==='cycle'||k==='audit'||k==='task'||k==='issue')return J(S[k][q.get('id')]||null);
-  if(k==='session')return J(S.session[q.get('name')]||null);
+  if(k==='timeline'){const fr=+q.get('from')||0,to=+q.get('to')||1e12,t=Object.assign({},S.timeline);t.rows=S.timeline.rows.filter(r=>r.e>=fr&&r.s<=to);t.total=t.rows.length;t.from=fr;if(q.get('to'))t.to=to;return J(t)}
+  if(k==='cycles')return J(page(S.cycles.rows.filter(c=>!s||has(s,c.headline)||has(s,(S.cycle[c.id]||{}).report)),q));
+  if(k==='issues'){const ok=(f,v)=>!q.get(f)||q.get(f)==='all'||v===q.get(f);
+   return J(page(S.issues.rows.filter(i=>ok('type',i.type)&&ok('status',i.status)&&ok('severity',i.severity)&&ok('assignee_role',i.assignee_role)&&ok('assigner_role',i.assigner_role)&&(!s||has(s,i.title)||has(s,(S.issue[i.id]||{}).description)||has(s,(S.issue[i.id]||{}).resolution))),q))}
+  if(k==='sessions'){const ok=(f,v)=>!q.get(f)||q.get(f)==='all'||v===q.get(f),cl=q.get('closed'),cy=q.get('cycle');
+   const R=S.sessions.rows.filter(r=>ok('role',r.role)&&ok('status',r.status)&&(cl!=='true'&&cl!=='false'||r.closed===(cl==='true'))&&(cy==null||cy===''||r.cycle===+cy)&&(!s||has(s,r.name)));
+   return J(page(R,q,{totals:{cost_usd:sum(R,'cost_usd',4),credits:sum(R,'credits',2)}}))}
+  if(k==='audits'||k==='docs'||k==='status'||k==='opsessions')return J(S[k]);
+  if(k==='cycle'||k==='audit'||k==='task'||k==='issue')return S[k][id]?J(S[k][id]):NF();
+  if(k==='session')return S.session[q.get('name')]?J(S.session[q.get('name')]):NF();
+  if(k==='opsession')return S.opsession[q.get('name')]?J(S.opsession[q.get('name')]):NF();
   if(k==='log')return J(S.log[q.get('session')]||{exists:false,events:[]});
-  if(k==='status')return J(S.status);
-  return J(null)}})();
+  if(k==='worktrees'||k==='terminal')return OFF();
+  return NF()}})();
 </script>
 <script>/* Demo: the clock stands still at the moment the loop stopped, so ages, durations and the timeline read as they did then. */
 (()=>{const S=window.__MTV_SNAPSHOT;if(!S)return;const T=S.snapshot_at*1000,R=Date;
@@ -51,6 +58,7 @@
 main{padding:22px 28px;min-width:0}
 .crumb{font-family:var(--page-mono);font-size:11px;color:var(--page-dim);margin-bottom:6px}
 h1{font-family:var(--page-serif);font-size:clamp(22px,2.4vw,30px);font-weight:600;margin:0 0 18px;line-height:1.25;max-width:46ch}
+h1.hl{font-size:clamp(17px,1.6vw,21px);line-height:1.4;max-width:80ch}
 h2{font-family:var(--page-sans);font-size:12px;color:var(--page-dim);font-weight:600;margin:0 0 10px;letter-spacing:.6px;border-bottom:1px solid var(--page-ink3);padding-bottom:6px}
 .g{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:1px;background:var(--page-line);border:1px solid var(--page-line);margin-bottom:18px}
 .c{background:var(--page-ink);padding:16px;min-width:0}.s3{grid-column:span 3}.s4{grid-column:span 4}.s5{grid-column:span 5}.s6{grid-column:span 6}.s7{grid-column:span 7}.s8{grid-column:span 8}.s12{grid-column:span 12}
@@ -104,11 +112,15 @@ body[data-theme="Forest"]{--page-ink:#141a17;--page-ink2:#1a221e;--page-ink3:#24
 
 .md{line-height:1.6;max-width:80ch}.md h1,.md h2,.md h3{font-family:var(--page-serif);border:0;color:var(--page-bone);letter-spacing:0;font-size:17px;margin:18px 0 6px;padding:0}.md h1{font-size:21px}
 .md code{font-family:var(--page-mono);font-size:12px;background:var(--page-ink2);padding:1px 4px}.md ul{padding-left:20px}.md p{margin:6px 0}
-.ev .tool{color:var(--page-dim)}.ev .say{color:var(--page-bone)}.ev .result{color:var(--page-lime)}
+.ev .tool{color:var(--page-dim)}.ev .say{color:var(--page-bone)}
+.ev .md{white-space:normal;font-family:var(--page-sans);font-size:13px;line-height:1.55;max-width:none;margin:2px 0 8px}.ev .md p{margin:4px 0}.ev .md h1,.ev .md h2,.ev .md h3{font-size:14px;margin:8px 0 4px}.ev .md pre.mdc{white-space:pre-wrap}.ev .result{color:var(--page-lime)}
 .warn{border:1px solid var(--page-amber);color:var(--page-amber);padding:8px 12px;margin-bottom:14px;font-size:13px}
-.live{font-family:var(--page-mono);font-size:11px;color:var(--page-dim);padding:6px 16px}
+.live{font-family:var(--page-mono);font-size:11px;color:var(--page-dim);padding:6px 16px}.ver{font-family:var(--page-mono);font-size:10px;color:var(--page-dim);padding:0 16px 6px;opacity:.8}
 .escside{margin:0 10px 12px;border:1px solid var(--page-amber);background:color-mix(in srgb,var(--page-amber) 9%,transparent)}
 .escside .eh{font-family:var(--page-sans);font-weight:600;font-size:12px;color:var(--page-amber);padding:7px 10px 4px;letter-spacing:.5px}
+th.tog{cursor:pointer;user-select:none}th.tog:hover{color:var(--page-bone)}
+.escside .it.on{background:color-mix(in srgb,var(--page-amber) 24%,transparent);box-shadow:inset 2px 0 var(--page-amber)}
+.escside .it.on.blocking{background:color-mix(in srgb,var(--page-red) 22%,transparent);box-shadow:inset 2px 0 var(--page-red)}
 .esci{padding-left:12px!important;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;display:block!important;color:var(--page-bone)}.esci .led{display:inline-block;margin-right:6px;vertical-align:middle}.esci b{font-weight:600}
 .noesc{margin:0 16px 12px;font-family:var(--page-sans);font-size:12px;color:var(--page-dim)}
 .escb{border:1px solid var(--page-amber);border-left:4px solid var(--page-amber);background:color-mix(in srgb,var(--page-amber) 6%,var(--page-ink));padding:14px 16px;margin-bottom:14px}
@@ -145,6 +157,11 @@ body[data-theme="Forest"]{--page-ink:#141a17;--page-ink2:#1a221e;--page-ink3:#24
 .oesc{margin:0 0 18px;padding:10px 14px;border:1px solid var(--page-line)}.oesc h2{margin-bottom:6px}
 .tlc{display:flex;gap:10px 18px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.rng{position:relative;height:30px;background:var(--page-ink2);border:1px solid var(--page-line);border-radius:3px;cursor:pointer;touch-action:none;user-select:none;margin:4px 6px 2px}.rng canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.rsel{position:absolute;top:-1px;bottom:-1px;min-width:14px;box-sizing:border-box;background:color-mix(in srgb,var(--page-lime) 16%,transparent);border:1px solid var(--page-lime);border-radius:3px;cursor:grab}.rng.drag .rsel{cursor:grabbing}.rh{position:absolute;top:3px;bottom:3px;width:8px;background:var(--page-lime);border-radius:2px;cursor:ew-resize}.rl{left:-5px}.rr{right:-5px}.rsel:focus-visible,.rh:focus-visible{outline:2px solid var(--page-bone);outline-offset:1px}.rax{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;margin:0 6px 10px}.lnk{background:none;border:0;padding:0 3px;font:inherit;font-size:11px;color:var(--page-dim);cursor:pointer}.lnk:hover{color:var(--page-bone)}.lnk.on{color:var(--page-bone);font-weight:600;text-decoration:underline}
 button.b.kill:not([disabled]){color:var(--page-red);border-color:color-mix(in srgb,var(--page-red) 45%,var(--page-line))}
+.seg{display:flex;gap:0;margin:0 0 14px}.seg .b{margin:0;border-radius:0}.seg .b.on{background:var(--page-lime);color:var(--page-ink);border-color:var(--page-lime)}
+#termbox{margin:4px 0 14px}.tbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-family:var(--page-mono);font-size:12px}.tbar .sp{flex:1}.tbar .b{margin:0}
+.term{height:60vh;min-height:240px;background:#12161c;border:1px solid var(--page-line);border-radius:3px;padding:6px;overflow:hidden}
+.term pre.tplain{margin:0;height:100%;overflow:auto;color:#e6e6e6;font-family:var(--page-mono);font-size:13px;line-height:1.3;white-space:pre-wrap;word-break:break-all}
+#tnote{font-size:12px;margin-top:4px}
 </style></head><body><div id="demo-banner"><span>mtv demo · a read-only snapshot of the <b id="snapn"></b> loop, taken <span id="snapt"></span> · <a href="https://github.com/pingdynasty/mtv" target="_blank" rel="noopener">mtv on GitHub</a></span><a id="demo-close" href="../" title="Close the demo and return to tenkm.org" aria-label="Close the demo and return to tenkm.org"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Close</span></a></div>
 <style>#demo-banner{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:center;min-height:32px;font:13px var(--page-sans);background:var(--page-lime);color:var(--page-on,#fff);padding:6px 104px 6px 14px;text-align:center}#demo-banner a{color:inherit;text-decoration:underline}#demo-banner b{font-weight:600}#demo-close{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid currentColor;border-radius:4px;font-weight:600;text-decoration:none!important;white-space:nowrap}#demo-close:hover,#demo-close:focus-visible{background:rgba(255,255,255,.2)}@media(max-width:600px){#demo-banner{padding-right:48px}#demo-close span{display:none}#demo-close{padding:5px 7px}}</style>
 <script>addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open],.modal:not([hidden])")&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))location.href="../"})</script>
@@ -152,7 +169,7 @@ button.b.kill:not([disabled]){color:var(--page-red);border-color:color-mix(in sr
  document.getElementById('snapt').textContent=new Date(S.snapshot_at*1000).toLocaleString([],{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})})()</script>
 
 <div class="app"><aside class="side"><div class="brand">mtv<span id="lname"></span></div><div id="loopsw"></div>
-<button class="launch" onclick="go('launch')">+ launch session</button><div id="tree"></div><div class="live" id="live">connecting…</div></aside>
+<button class="launch" onclick="go('launch')">+ launch session</button><div id="tree"></div><div class="live" id="live">connecting…</div><div class="ver" id="ver"></div></aside>
 <main id="main"><h1>Loading the loop…</h1></main></div><div class="toast" id="toast"></div>
 <script>
 const LS={get(k){try{return window.localStorage.getItem(k)}catch(e){return null}},set(k,v){try{window.localStorage.setItem(k,v)}catch(e){}}};
@@ -164,11 +181,28 @@ function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';cl
 const ts=x=>x?new Date(typeof x==='number'?x*1000:x):null;
 const hm=x=>{const d=ts(x);return d?d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):'—'};
 const dt=x=>{const d=ts(x);return d?d.toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):'—'};
-function ago(x){const d=ts(x);if(!d)return '—';let s=Math.max(0,(Date.now()-d)/1000);if(s<60)return Math.round(s)+'s';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h'+Math.floor(s%3600/60)+'m';return Math.floor(s/86400)+'d'+Math.floor(s%86400/3600)+'h'}
+function secs(s){if(!isFinite(s))return '—';s=Math.max(0,s);if(s<59.5)return Math.round(s)+'s';if(s<3600)return Math.floor(s/60)+'m';if(s<86400)return Math.floor(s/3600)+'h'+Math.floor(s%3600/60)+'m';return Math.floor(s/86400)+'d'+Math.floor(s%86400/3600)+'h'}
+function ago(x){const d=ts(x);return d?secs((Date.now()-d)/1000):'—'}
+/* How long from a to b (default now), as ago() words it. */
+const dur=(a,b)=>{const x=ts(a),y=b?ts(b):new Date();if(!x||!y)return '—';const t=secs((y-x)/1000);
+ return b?t:`<span class="rt" data-k="dur" data-a="${esc(String(a))}">${t}</span>`};
+/* A loop's 10km, {version, commit} (status.get's, else the MCP server's serverInfo), as one short line; with
+   `stale`, the running server is older (10km upgraded since it started), and the line says so. */
+const tkv=v=>v&&v.version?'10km '+v.version+(v.commit?' ('+v.commit+')':'')+(v.stale?`; its MCP server still runs ${v.server}: restart mtv to reconnect`:''):'10km version unknown';
+/* A session's duration: start to end; "so far" while active; — otherwise. */
+const sDur=x=>x.ended_at?dur(x.started_at,x.ended_at):x.status==='active'?dur(x.started_at)+' so far':'—';
+/* Start-time columns show the time or how long ago, toggled by clicking their header (kept per browser). */
+let TMODE=LS.get('mtv-tmode')==='rel'?'rel':'abs';
+const when=x=>TMODE==='rel'?(ts(x)?`<span class="rt" data-k="ago" data-a="${esc(String(x))}">${ago(x)}</span> ago`:'—'):dt(x);
+const thT=l=>`<th class="tog" tabindex="0" role="button" aria-label="${l}: showing ${TMODE==='rel'?'how long ago':'times'}; switch" title="Click: times or how long ago" onclick="togT(this)">${l} <span class="dim">⇄</span></th>`;
+function togT(th){const all=[...document.querySelectorAll('th.tog')],i=all.indexOf(th);TMODE=TMODE==='rel'?'abs':'rel';LS.set('mtv-tmode',TMODE);render();
+ const now=document.querySelectorAll('th.tog');if(i>=0&&now[i])now[i].focus()}
+/* Refresh the "ago" and "so far" figures in place (the page re-renders only when the loop changes). */
+function tickT(){document.querySelectorAll('.rt').forEach(e=>{e.textContent=e.dataset.k==='ago'?ago(e.dataset.a):dur(e.dataset.a,new Date())})}
 function inl(t){return t.replace(/`([^`]+)`/g,(m,c)=>'\u0000'+btoa(unescape(encodeURIComponent(c)))+'\u0000')
  .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s.,;:)]|$)/g,'$1<i>$2</i>')
  .replace(/\u0000([^\u0000]*)\u0000/g,(m,b)=>'<code>'+decodeURIComponent(escape(atob(b)))+'</code>')}
-function md(src){const L=esc(src||'').split('\n');let o=[],para=[],list=[],code=null;
+function md(src){const L=esc(String(src||'').replace(/\u0000/g,'')).split('\n');  /* NUL marks inl()'s code spans: never from the input */let o=[],para=[],list=[],code=null;
  const fp=()=>{if(para.length){o.push('<p>'+inl(para.join(' '))+'</p>');para=[]}};
  const fl=()=>{if(list.length){let h='',st=[];for(const it of list){while(st.length&&st[st.length-1]>it.d){h+='</li></ul>';st.pop()}if(!st.length||it.d>st[st.length-1]){h+=(st.length?'':'')+'<ul><li>';st.push(it.d)}else h+='</li><li>';h+=inl(it.t)}while(st.length){h+='</li></ul>';st.pop()}o.push(h);list=[]}};
  for(const raw of L){if(code!==null){if(/^\s*```/.test(raw)){o.push('<pre class="mdc">'+code.join('\n')+'</pre>');code=null}else code.push(raw);continue}
@@ -181,7 +215,7 @@ function md(src){const L=esc(src||'').split('\n');let o=[],para=[],list=[],code=
  if(code)o.push('<pre class="mdc">'+code.join('\n')+'</pre>');fp();fl();return o.join('')}
 const short=id=>String(id).slice(0,8);
 function title(i){return (i.title||'').replace(/^(?:[a-z ]{1,12}:\s*)?ESC\d+:\s*/i,'')}
-function escId(i){const m=(i.title||'').match(/\b(ESC\d+)\b/);return m?m[1]:short(i.id)}
+function escId(i){const m=(i.title||'').match(/\b(ESC\d+)\b/);return m?m[1]:esc(short(i.id))}
 let LOOP=null;const A=p=>'/api/'+encodeURIComponent(LOOP)+p;
 async function api(p,body){if(p.startsWith('/api/'))p=A(p.slice(4));const r=await fetch(p,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});return r.json()}
 /* Live state: small, polled with an ETag. Detail: fetched per view, cached, refreshed when live changes. */
@@ -192,63 +226,104 @@ function need(key,url){const e=C[key];if(!e||e.gen!==GEN&&!e.busy){const ent=C[k
 let VK=[];const viewKeys=()=>VK;
 let LOOPS=null;
 async function loops(){const r=await fetch('/api/loops',{cache:'no-store'});if(r.status===401){document.querySelector('#main').innerHTML='<h1>Not signed in</h1><p class="dim">Open this page with <code>?token=…</code> once; mtv then remembers it in a cookie.</p>';throw new Error('401')}
- LOOPS=(await r.json()).loops;const want=LS.get('mtv-loop');LOOP=LOOP||(LOOPS.find(l=>l.id===want)||LOOPS[0]||{}).id;switcher()}
+ LOOPS=(await r.json()).loops;
+ /* The loop is the URL's ?loop= (each tab its own, bookmarkable), else the last one chosen here. */
+ const want=urlLoop()||LS.get('mtv-loop');LOOP=LOOP||(LOOPS.find(l=>l.id===want)||LOOPS[0]||{}).id;
+ if(LOOP&&urlLoop()!==LOOP)history.replaceState(history.state,'',loopURL(LOOP,location.hash||'#/'));switcher()}
+function urlLoop(){return new URLSearchParams(location.search).get('loop')}
+function loopURL(id,hash){const q=new URLSearchParams(location.search);q.set('loop',id);q.delete('token');return '?'+q.toString()+hash}
 function switcher(){const el=$('#loopsw');if(!el||!LOOPS)return;if(LOOPS.length<2){el.innerHTML='';return}
- el.innerHTML=`<select id="loopsel" aria-label="Loop" onchange="switchLoop(this.value)">${LOOPS.map(l=>`<option value="${esc(l.id)}" ${l.id===LOOP?'selected':''}>${esc(l.name)}${l.escalations?' · '+l.escalations+' waiting':''}${l.error?' · unavailable':''}</option>`).join('')}</select>`}
-function switchLoop(id){if(id===LOOP)return;LOOP=id;LS.set('mtv-loop',id);switcher();ETAG='';S=null;STATUS_OUT=null;TU=null;TSP=null;history.pushState(null,'','#/');view='dash';arg=null;$('#main').innerHTML=LOADING;load('init')}
-function unavailable(msg){$('#tree').innerHTML='';$('#lname').textContent=' / '+(LOOPS.find(l=>l.id===LOOP)||{}).name;
+ el.innerHTML=`<select id="loopsel" aria-label="Loop" onchange="switchLoop(this.value)">${LOOPS.map(l=>`<option value="${esc(l.id)}" ${l.id===LOOP?'selected':''}>${esc(l.name)}${l.error?' · unavailable':''}</option>`).join('')}</select>`}
+function switchLoop(id,fromURL){if(id===LOOP)return;LOOP=id;LS.set('mtv-loop',id);switcher();ETAG='';S=null;STATUS_R=null;TU=null;TSP=null;
+ if(!fromURL){history.pushState(null,'',loopURL(id,'#/'));view='dash';arg=null}$('#main').innerHTML=LOADING;load('init')}
+function unavailable(msg){plainTab((LOOPS.find(l=>l.id===LOOP)||{}).name);$('#tree').innerHTML='';$('#ver').textContent='';$('#lname').textContent=' / '+(LOOPS.find(l=>l.id===LOOP)||{}).name;
  $('#main').innerHTML=`<div class="crumb">LOOP UNAVAILABLE</div><h1>mtv can't read this loop.</h1><div class="warn">${esc(msg)}</div>`;$('#live').textContent='unavailable'}
 async function load(force){try{if(!LOOPS)await loops();if(!LOOP){$('#main').innerHTML='<h1>No loops configured.</h1>';return}
   const r=await fetch(A('/live'),{cache:'no-store',headers:ETAG&&!force?{'If-None-Match':ETAG}:{}});
-  if(r.status===304){$('#live').textContent='updated '+hm(new Date())+(S&&S.actions.enabled?' · actions on':' · read-only');return}
+  if(r.status===304){$('#live').textContent='updated '+hm(new Date())+(S&&S.actions.enabled?' · actions on':' · read-only');tickT();return}
   if(r.status===503||r.status===500){const d=await r.json().catch(()=>({}));ETAG='';S=null;unavailable(d.error||('HTTP '+r.status));return}
   if(!r.ok)throw new Error('HTTP '+r.status);
   ETAG=r.headers.get('ETag')||'';S=await r.json();GEN++;
-  $('#live').textContent='updated '+hm(new Date())+(S.actions.enabled?' · actions on':' · read-only');$('#lname').textContent=' / '+S.name;document.title='mtv · '+S.name;
+  $('#live').textContent='updated '+hm(new Date())+(S.actions.enabled?' · actions on':' · read-only');$('#lname').textContent=' / '+S.name;flag();$('#ver').textContent='mtv '+S.version+' · '+tkv(S.tenkm);
   if(force==='init'&&!LS.get('mtv-mb')&&S.counts.cycles>150)MB='day';
   if(force==='init'){const [v,a]=fromHash();view=V[v]?v:'dash';arg=a}tree();if(force||!document.querySelector('#main textarea:focus, #main input:focus, #rng.drag')){const y=scrollY;ANIM=!!force;render();scrollTo(0,y)}}catch(e){if(String(e.message)==='401')return;$('#live').textContent='server unreachable';if(!S)$('#main').innerHTML=`<div class="crumb">mtv</div><h1>Can't reach server.</h1><div class="warn">${esc(String(e&&e.message||e))}</div><p class="dim">mtv retries every few seconds.</p>`}}
 async function act(cmd,body,label){const r=await api('/api/action/'+cmd,body||{});if(r.error){toast(r.error+(r.argv?' — '+r.argv.join(' '):''));return r}toast((r.code===0?'✓ ':'✗ ')+(label||r.argv.join(' ')));setTimeout(()=>load(true),800);return r}
 const curC=()=>S.cycle||{};const openEsc=()=>S.escalations.filter(x=>x.assignee_role==='operator');const otherEsc=()=>S.escalations.filter(x=>x.assignee_role!=='operator');
-function it(label,v,a,led,cls=''){const on=view===v&&String(arg)===String(a)?' on':'';return `<div class="it ${cls}${on}" role="link" tabindex="0" title="${esc(label)}" onclick="go('${v}',${a===null?'null':`'${a}'`})">${led?`<i class="led ${led}"></i>`:''}${esc(label)}</div>`}
-function sec(k,t,cnt,body,ac,sel){if(sel&&SELK!==k+':'+arg){open[k]=true;SELK=k+':'+arg}return `<details class="sec" ${open[k]?'open':''} data-k="${k}"><summary><b>${t}</b><span class="cnt ${ac?'a':''}">${cnt}</span></summary>${body}</details>`}
-function tree(){const c=curC(),L=S.loop,e=openEsc(),N=S.counts;const ss=[...S.sessions].sort((a,b)=>(a.status!=='active')-(b.status!=='active')||(b.created_at>a.created_at?1:-1));
- const cst=c.status==='open'?(L.stopped?'open · loop stopped':({plan:'planning',execute:'executing',curate:'curating'}[L.phase])):'closed'+(L.stopped?' · loop stopped':'');
- const escH=e.length?`<div class="escside"><div class="eh">NEEDS YOU · ${e.length}</div>${e.map(x=>`<div class="it esci${view==='issue'&&arg===x.id?' on':''}" title="${esc(title(x))}" onclick="go('issue','${x.id}')"><i class="led ${x.severity}"></i><b>${escId(x)}</b>&nbsp;${esc(title(x))}</div>`).join('')}</div>`:`<div class="noesc">No escalations waiting</div>`;
+// The tab shows escalations waiting for you: a count in the title and a dot on the icon,
+// red for a blocking one, amber otherwise.
+let ICON=null,ICONSET='';
+// Chrome repaints a tab's icon when the <link> is replaced with a PNG, but not reliably for an
+// SVG, so the dotted icon is drawn on a canvas from the bundled SVG and set as a PNG data URL.
+function setIcon(href,type){const old=$('#favicon'),l=document.createElement('link');
+ l.id='favicon';l.rel='icon';l.type=type;l.href=href;old.replaceWith(l)}
+// ICONSET: the dot's colour on the tab's icon now, '' for none. The plain icon is drawn as a
+// PNG too once a dot has been shown, so Chrome repaints both ways.
+function plainTab(name){document.title='mtv'+(name?' · '+name:'');paint('')}
+function flag(){const e=openEsc(),n=e.length;document.title=(n?`(${n}) `:'')+'mtv · '+S.name;
+ paint(n?(e.some(x=>x.severity==='blocking')?'#e5484d':'#f2a93b'):'')}
+async function paint(want){if(want===ICONSET)return;ICONSET=want;
+ try{if(ICON===null)ICON=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CjxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjMWIyYTRhIi8+CjxjaXJjbGUgY3g9IjEzIiBjeT0iMzIiIHI9IjgiIGZpbGw9IiNmMmE5M2IiLz48Y2lyY2xlIGN4PSI1MSIgY3k9IjMyIiByPSI4IiBmaWxsPSIjZjJhOTNiIi8+CjxjaXJjbGUgY3g9IjEzIiBjeT0iMzIiIHI9IjQiIGZpbGw9IiNmYmUzYjgiLz48Y2lyY2xlIGN4PSI1MSIgY3k9IjMyIiByPSI0IiBmaWxsPSIjZmJlM2I4Ii8+CjxjaXJjbGUgY3g9IjMyIiBjeT0iMzIiIHI9IjIwIiBmaWxsPSIjZjJhOTNiIi8+CjxwYXRoIGQ9Ik0xOSAzM2MwLTkgNi0xMiAxMy02YzctNiAxMy0zIDEzIDZjMCA4LTYgMTMtMTMgMTNzLTEzLTUtMTMtMTN6IiBmaWxsPSIjZmJlM2I4Ii8+CjxjaXJjbGUgY3g9IjI2IiBjeT0iMzEiIHI9IjIuOCIgZmlsbD0iIzFiMmE0YSIvPjxjaXJjbGUgY3g9IjM4IiBjeT0iMzEiIHI9IjIuOCIgZmlsbD0iIzFiMmE0YSIvPgo8cGF0aCBkPSJNMjYgMzlxNiA1IDEyIDAiIHN0cm9rZT0iIzFiMmE0YSIgc3Ryb2tlLXdpZHRoPSIyLjUiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K'})}
+ catch(_){if(ICONSET===want)ICONSET=null;return}  // unknown: paint again next time
+ if(ICONSET!==want)return;  // a later load wants another icon
+ const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');g.drawImage(ICON,0,0,64,64);
+ if(want){g.beginPath();g.arc(50,14,13,0,2*Math.PI);g.fillStyle=want;g.fill();g.lineWidth=3;g.strokeStyle='#ffffff';g.stroke()}
+ setIcon(c.toDataURL('image/png'),'image/png')}
+function it(label,v,a,led,cls=''){const on=view===v&&String(arg)===String(a)?' on':'';return `<div class="it ${cls}${on}" role="link" tabindex="0" title="${esc(label)}" ${a===null?'':`data-a="${esc(a)}" `}onclick="go('${v}',${a===null?'null':'this.dataset.a'})">${led?`<i class="led ${esc(led)}"></i>`:''}${esc(label)}</div>`}
+function sec(k,t,cnt,body,ac,sel){if(sel&&SELK!==k+':'+arg){open[k]=true;SELK=k+':'+arg}return `<details class="sec" ${open[k]?'open':''} data-k="${k}"><summary><b>${t}</b><span class="cnt ${ac?'a':''}">${esc(cnt)}</span></summary>${body}</details>`}
+function tree(){const c=curC(),L=S.loop,e=openEsc(),N=S.counts;const ss=[...S.sessions].sort((a,b)=>(a.status!=='active')-(b.status!=='active')||(b.started_at>a.started_at?1:-1));
+ const cst=c.status==='open'?(L.stopped?'open · loop stopped':({plan:'planning',execute:'executing',curate:'curating'}[L.phase])):'closed'+(L.stopped?' · loop stopped':L.phase==='plan'?' · planning '+planningCycle(c):'');
+ const escH=e.length?`<div class="escside"><div class="eh">NEEDS YOU · ${e.length}</div>${e.map(x=>`<div class="it esci ${esc(x.severity)}${view==='issue'&&arg===x.id?' on':''}" title="${esc(title(x))}" data-a="${esc(x.id)}" onclick="go('issue',this.dataset.a)"><i class="led ${esc(x.severity)}"></i><b>${escId(x)}</b>&nbsp;${esc(title(x))}</div>`).join('')}</div>`:`<div class="noesc">No escalations waiting</div>`;
  const more=(n,shown,v,a,lbl)=>n>shown?it(`all ${n} ${lbl}…`,v,a,null,'sub'):'';
  $('#tree').innerHTML=escH+it('Dashboard','dash',null,null,'top')+it('Status report','status',null,null,'top')+it('Goals and plan','goals',null,null,'top')+it('Cost and metrics','metrics',null,null,'top')+
  sec('cycle','Cycle',c.id??'—',c.id==null?'<div class="it dim">no cycles yet</div>':it(`cycle ${c.id} ${cst}`,'cycle',c.id,c.status==='open'&&!L.stopped?'active':L.stopped?'high':'accepted')+S.cycle_tasks.map(t=>it(t.shortname,'task',t.id,t.status,'sub')).join(''),0,(view==='cycle'&&arg==c.id)||(view==='task'&&S.cycle_tasks.some(t=>t.id===arg)))+
  sec('sess','Sessions',ss.filter(s=>s.status==='active').length+' active',ss.map(s=>it(s.name,'session',s.name,s.status==='active'&&s.alive===false?'blocking':s.status)).join('')||'<div class="it dim">none</div>',0,view==='session'&&ss.some(s=>s.name===arg))+
  sec('bl','Backlog',N.backlog_open,S.backlog.map(b=>it(b.title,'issue',b.id,b.severity==='low'?'waiting':b.severity)).join('')+more(N.backlog_open,S.backlog.length,'issues','backlog','open items'),0,view==='issue'&&S.backlog.some(b=>b.id===arg))+
  sec('aud','Audits',N.audits,S.audits.map(a=>it(`audit ${a.id} · ${dt(a.created_at)}`,'audit',a.id,'accepted')).join('')+more(N.audits,S.audits.length,'audits',null,'audits'),0,view==='audit'&&S.audits.some(a=>a.id==arg))+
- sec('hist','History','',it(`Cycles · ${N.cycles}`,'cycles',null)+it(`Issues · ${N.issues}`,'issues',null),0,view==='cycles'||view==='issues')+
+ sec('hist','History','',it(`Cycles · ${N.cycles}`,'cycles',null)+it(`Issues · ${N.issues}`,'issues',null)+it(N.sessions!=null?`Sessions · ${N.sessions}`:'Sessions','sessions',null),0,view==='cycles'||view==='issues'||view==='sessions')+
  '<div class="navsep">'+it('Settings','settings',null,null,'top')+'</div>'}
-function go(v,a=null,fromHash){if(!fromHash){const h=hashOf(v,a);if(location.hash!==h)history.pushState(null,'',h)}if(v==='status')STATUS_OUT=null;if(v==='issues'&&a==='backlog'){IF={type:'backlog',status:'open',op:'all',q:'',off:0};a=null}ANIM=true;view=v;arg=a;if(!S)return;tree();render();window.scrollTo(0,0)}
+function go(v,a=null,fromHash){if(!fromHash){const h=hashOf(v,a);if(location.hash!==h)history.pushState(null,'',h)}if(v==='status')STATUS_R=null;if(v==='issues'&&a==='backlog'){IF={type:'backlog',status:'open',op:'all',q:'',off:0};a=null}ANIM=true;view=v;arg=a;if(!S)return;tree();render();window.scrollTo(0,0)}
 function renderSess(){const el=$('#sess');if(view!=='metrics'||!el)return render();const keep=VK.filter(k=>!k.includes('|tl:'));VK=keep;el.innerHTML=sessBlock();timeChart();initRange()}
-function render(){const keep={};document.querySelectorAll('#main textarea[id]').forEach(t=>keep[t.id]=t.value);const fq=document.activeElement&&document.activeElement.id==='q'?document.activeElement.selectionStart:null;
+function render(){const tf=TERM&&TERM.box.contains(document.activeElement);const keep={};document.querySelectorAll('#main textarea[id]').forEach(t=>keep[t.id]=t.value);const fq=document.activeElement&&document.activeElement.id==='q'?document.activeElement.selectionStart:null;
  const m=$('#main');m.dataset.v=view;VK=[];m.innerHTML=(V[view]||V.dash)(arg);
- if(view==='metrics'){charts();timeChart();initRange()}if(view==='launch')lc();if(view==='session')loadLog(arg);if(view==='cycle')cycleChart(arg);
+ if(view==='metrics'){charts();timeChart();initRange()}if(view==='launch')lc();if(view==='session'&&$('#alog'))loadLog(arg);if(view==='cycle')cycleChart(arg);termAttach(view==='session'?arg:null);if(tf&&TERM&&TERM.x)TERM.x.focus();
  Object.entries(keep).forEach(([k,v])=>{const t=document.getElementById(k);if(t)t.value=v});if(fq!=null&&$('#q')){$('#q').focus();$('#q').setSelectionRange(fq,fq)}}
 function hashOf(v,a){return v==='dash'&&a==null?'#/':'#/'+v+(a!=null&&a!=='x'?'/'+encodeURIComponent(a):'')}
 function fromHash(){const m=location.hash.match(/^#\/([a-z]+)(?:\/(.+))?$/);if(!m)return ['dash',null];return [m[1],m[2]?decodeURIComponent(m[2]):null]}
-addEventListener('popstate',()=>{const [v,a]=fromHash();go(v,a,true)});
-addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t.matches&&t.matches('.it,tr.r,.lrow[role=link]')){e.preventDefault();t.click()}});
+addEventListener('popstate',()=>{const [v,a]=fromHash();const u=urlLoop();
+ if(u&&u!==LOOP&&LOOPS&&LOOPS.some(l=>l.id===u)){view=v;arg=a;switchLoop(u,true);return}
+ if(LOOP&&u!==LOOP)history.replaceState(history.state,'',loopURL(LOOP,location.hash||'#/'));   /* unknown or missing: the one shown */
+ go(v,a,true)});
+addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t.matches&&t.matches('.it,tr.r,.lrow[role=link],th.tog')){e.preventDefault();t.click()}});
 function sessBlock(){return `${(()=>{get('tl:all','/api/timeline');const lo=Math.floor(rngLo()),hi=Math.ceil(rngHi());
   return `<div class="tlc"><h2 style="margin:0;border:0;padding:0">SESSIONS · <span id="twt">${esc(twTitle())}</span></h2>${TU!=null||TSP!=null?'<button class="b" style="padding:3px 8px" onclick="winLatest()">latest</button>':''}</div>
   <div class="rng" id="rng" data-lo="${lo}" data-hi="${hi}" title="Drag the ends to resize, the middle to move; click the track to jump"><canvas id="rngc"></canvas><div class="rsel" id="rsel" tabindex="0" role="slider" aria-label="Move the window (arrow keys)"><span class="rh rl" id="rhl" tabindex="0" role="slider" aria-label="Window start (arrow keys)"></span><span class="rh rr" id="rhr" tabindex="0" role="slider" aria-label="Window end (arrow keys)"></span></div></div>
   <div class="rax mono dim"><span>${fmtT(lo*1000)}</span><span>${tuLabel(hi)}</span></div>`})()}
  ${(()=>{const R=get('tl:'+twKey(),'/api/timeline?from='+Math.floor(twFrom())+'&to='+Math.ceil(tuCur()));if(!R)return LOADING;if(R.error||!R.rows)return '<div class="dim">The server doesn\'t provide session timelines yet: restart it to pick up the new version.</div>';if(!R.rows.length)return `<div class="dim">No sessions in this window.${twLast()?' Drag it, click the track where the activity is, or press <b>latest</b>.':''}</div>`;
-  return `<div id="chTime" style="height:${50+34*lanes(R.rows).length}px"></div><div class="cap">${R.total} session${R.total===1?'':'s'}: one lane per role, and one per worker slot. Click a bar to open the session. Times from loop.db sessions and usage.jsonl.</div>`})()}`}
+  return `<div id="chTime" style="height:${50+34*lanes(R.rows).length}px"></div><div class="cap">${Number(R.total)} session${R.total===1?'':'s'}: one lane per role, and one per worker slot. Click a bar to open the session. Times from loop.db sessions and usage.jsonl.</div>`})()}`}
 const LOADING='<div class="dim" style="padding:24px 0">Loading…</div>';
 function get(key,url){key=LOOP+'|'+key;VK.push(key);return need(key,url)}
 const fsm=(st,cur)=>{const k=st.indexOf(cur);return `<div class="fsm">${st.map((s,j)=>`<span class="${j===k?'now':j<k?'past':''}">${s}</span>`).join('')}</div>`};
-const kv=o=>`<div class="kv">${Object.entries(o).map(([k,v])=>`<span>${k}</span><span>${v??'—'}</span>`).join('')}</div>`;
-const link=(v,a,t)=>a?`<a href="${hashOf(v,a)}" style="color:inherit" onclick="if(event.metaKey||event.ctrlKey)return true;go('${v}','${a}');return false">${esc(t||a)}</a>`:'—';
-let IF={type:'all',status:'all',op:'all',q:'',off:0};let CF={q:'',off:0};
+const kv=o=>`<div class="kv">${Object.entries(o).map(([k,v])=>`<span>${k}</span><span>${v==null||v===''?'—':v}</span>`).join('')}</div>`;
+/* A session's usage over all its runs: each figure summed over the runs that report it, and
+   left out (null) when none does, as dollars and credits are (no cost when neither is reported). */
+function runSums(us){const sum=f=>us.some(x=>x[f]!=null)?us.reduce((a,x)=>a+(x[f]||0),0):null;
+ const usd=sum('total_cost_usd'),cr=sum('credits'),ms=sum('duration_ms'),n=v=>v==null?null:esc(v.toLocaleString());
+ return {cost:usd==null&&cr==null?null:money(usd||0,cr||0)+(us.length>1?` <span class="dim">(${us.length} runs)</span>`:''),
+  turns:sum('num_turns')==null?null:esc(sum('num_turns')),time:ms?secs(ms/1000):null,'tokens out':n(sum('output_tokens')),'cache read':n(sum('cache_read_input_tokens')),
+  harness:[...new Set(us.map(x=>x.harness).filter(Boolean))].map(esc).join(', ')||null}}
+/* kv without the fields that have no data (a harness that doesn't report turns or tokens, say). */
+const kvs=o=>kv(Object.fromEntries(Object.entries(o).filter(([k,v])=>v!=null&&v!==''&&v!=='—')));
+const link=(v,a,t)=>a?`<a href="${esc(hashOf(v,a))}" data-v="${esc(v)}" data-a="${esc(a)}" style="color:inherit" onclick="if(event.metaKey||event.ctrlKey)return true;go(this.dataset.v,this.dataset.a);return false">${esc(t||a)}</a>`:'—';
+let IF={type:'all',status:'all',op:'all',q:'',off:0};let CF={q:'',off:0};let SF={role:'all',status:'all',closed:'all',q:'',off:0};
 function money(usd,cr){const a=[];if(usd||!cr)a.push('$'+(usd||0).toFixed(2));if(cr)a.push(Math.round(cr).toLocaleString()+' cr');return a.join(' + ')}
 function clip(t,n){t=t||'';return t.length>n?t.slice(0,n-1).trimEnd()+'…':t}
-function pager(R,F){const from=R.offset+1,to=R.offset+R.rows.length;if(R.total<=R.rows.length&&!R.offset)return '';return `<div class="pager"><span class="mono dim">${from}–${to} of ${R.total}</span><button class="b" ${R.offset?'':'disabled'} onclick="${F}.off=Math.max(0,${F}.off-50);render();scrollTo(0,0)">← newer</button><button class="b" ${to<R.total?'':'disabled'} onclick="${F}.off+=50;render();scrollTo(0,0)">older →</button></div>`}
+function pager(R,F){const from=Number(R.offset)+1,to=Number(R.offset)+R.rows.length;if(R.total<=R.rows.length&&!R.offset)return '';return `<div class="pager"><span class="mono dim">${from}–${to} of ${Number(R.total)}</span><button class="b" ${R.offset?'':'disabled'} onclick="${F}.off=Math.max(0,${F}.off-50);render();scrollTo(0,0)">← newer</button><button class="b" ${to<R.total?'':'disabled'} onclick="${F}.off+=50;render();scrollTo(0,0)">older →</button></div>`}
 const ROmsg=()=>esc(S.actions.reason||'Read-only.');const RO_='';
-function escCard(x){const op=x.assignee_role==='operator';const ro=!S.actions.enabled;return `<div class="escb ${x.severity}"><div class="m"><span class="tag ${x.severity}">${x.severity}</span> <b>${escId(x)}</b> · ${x.assigner_role} → ${x.assignee_role} · ${ago(x.created_at)} ago</div><div class="t">${esc(title(x))}</div><div class="d">${esc((x.description||'').slice(0,420))}${(x.description||'').length>420?'… ':' '}${link('issue',x.id,'read in full')}</div>${op?`${ro?`<div class="ro">${ROmsg()}</div>`:''}<textarea id="ans-${x.id}" ${ro?'disabled':''} placeholder="Your decision, as an instruction for the loop"></textarea><button class="b p" ${ro?'disabled':''} onclick="answerI('${x.id}')">answer</button>${!x.assigner_session?`<button class="b" onclick="answerI('${x.id}',1)">resolve</button>`:''}`:`<div class="dim" style="font-size:12px">Assigned to the ${x.assignee_role}; shown for information.</div>`}</div>`}
+/* The cycle the Planner is planning once the last one closed: its session's cycle, else the next. */
+function planningCycle(c){const p=S.sessions.find(x=>x.role==='planner'&&x.status==='active');return p&&p.cycle!=null&&p.cycle>c.id?p.cycle:c.id+1}
+/* A cycle's duration: planned to curated; so far while open; — for a closed cycle never curated (an imported one). */
+const cycDur=c=>!c.planned_at?'—':c.curated_at?dur(c.planned_at,c.curated_at):c.status==='open'?dur(c.planned_at)+' so far':'—';
+function escCard(x){const op=x.assignee_role==='operator';const ro=!S.actions.enabled;return `<div class="escb ${esc(x.severity)}"><div class="m"><span class="tag ${esc(x.severity)}">${esc(x.severity)}</span> <b>${escId(x)}</b> · ${esc(x.assigner_role)} → ${esc(x.assignee_role)} · ${ago(x.created_at)} ago</div><div class="t">${link('issue',x.id,title(x))}</div><div class="d" style="cursor:pointer" data-a="${esc(x.id)}" onclick="if(!event.target.closest('a')&&!event.metaKey&&!event.ctrlKey&&!String(getSelection()))go('issue',this.dataset.a)">${esc((x.description||'').slice(0,420))}${(x.description||'').length>420?'… ':' '}${link('issue',x.id,'read in full')}</div>${op?`${ro?`<div class="ro">${ROmsg()}</div>`:''}<textarea id="ans-${esc(x.id)}" ${ro?'disabled':''} placeholder="Your decision, as an instruction for the loop"></textarea><button class="b p" ${ro?'disabled':''} data-id="${esc(x.id)}" onclick="answerI(this.dataset.id)">answer</button>${!x.assigner_session?`<button class="b" data-id="${esc(x.id)}" onclick="answerI(this.dataset.id,1)">resolve</button>`:''}`:`<div class="dim" style="font-size:12px">Assigned to the ${esc(x.assignee_role)}; shown for information.</div>`}</div>`}
 async function answerI(id,res){const v=document.getElementById('ans-'+id).value.trim();if(!v){toast('Write your decision first');return}await act(res?'resolve':'answer',{id,resolution:v},res?'resolved':'answered; the assigner will act on it')}
 async function loopCtl(k){const ph=S.loop.phase,act_=S.sessions.filter(x=>x.status==='active'&&x.role!=='operator').length;const m={
  stop:['pause',{reason:'operator'},`Stop the loop?\n\nNo new agents are launched. ${act_?act_+' running agent'+(act_>1?'s':'')+' will finish '+(act_>1?'their':'its')+' work.':'No agents are running.'}\n\nRuns: 10km pause operator`],
@@ -259,99 +334,291 @@ async function loopCtl(k){const ph=S.loop.phase,act_=S.sessions.filter(x=>x.stat
  if(m&&confirm(m[2]))await act(m[0],m[1],{stop:'loop stopped',kill:'loop killed',resume:'loop resumed',start:'loop started',dispatch:'dispatcher pass run'}[k])}
 const V={
 dash(){const L=S.loop,c=curC(),e=openEsc(),N=S.counts;
- const disp=S.dispatch||{};const missing=S.sessions.filter(x=>x.status==='active'&&x.alive==null&&x.working_directory).length;const da=disp.finished_at?(Date.now()-ts(disp.finished_at))/1000:null;const over=!L.stopped&&!missing&&da!=null&&da>180;const blocking=e.find(x=>x.severity==='blocking'&&x.assignee_role==='operator');
- const head=L.stopped?`The loop is stopped${L.reason?': '+esc(L.reason):''}.`:(c.id==null?'The loop has no cycles yet.':`Cycle ${c.id} is ${({plan:'planning',execute:'executing',curate:'being curated'})[L.phase]}.`);
+ const disp=S.dispatch||{};const missing=S.sessions.filter(x=>x.status==='active'&&x.alive==null&&x.working_directory&&x.handle).length;const da=disp.finished_at?(Date.now()-ts(disp.finished_at))/1000:null;const over=!L.stopped&&!missing&&da!=null&&da>180;const blocking=e.find(x=>x.severity==='blocking'&&x.assignee_role==='operator');
+ const head=L.stopped?`The loop is stopped${L.reason?': '+esc(L.reason):''}.`:(c.id==null?'The loop has no cycles yet.':L.phase==='plan'&&c.status!=='open'?`Cycle ${esc(planningCycle(c))} is being planned.`:`Cycle ${esc(c.id)} is ${({plan:'planning',execute:'executing',curate:'being curated'})[L.phase]}.`);
  const dis=S.actions.enabled?'':` disabled title="${esc(S.actions.reason)}"`;const bl=blocking?'disabled title="Answer the blocking escalation first"':dis;const ctl=L.stopped?`<button class="b p" ${bl} onclick="loopCtl('resume')">resume</button><button class="b" ${bl} onclick="loopCtl('start')" title="Also starts run-loop if it isn't running">start</button>${blocking?'<div class="dim" style="font-size:12px">Resume is refused while a blocking escalation waits for you.</div>':''}`
   :`<button class="b"${dis} onclick="loopCtl('stop')">stop</button><button class="b kill"${dis} onclick="loopCtl('kill')">kill</button>`;
  const ts_=N.task_status||{};
- return `<div class="crumb">DASHBOARD · ${esc(S.root)}</div><h1>${head} ${e.length?`${e.length} escalation${e.length>1?'s wait':' waits'} for you.`:'Nothing is waiting for you.'}</h1>
+ return `<div class="crumb">DASHBOARD · ${esc(S.root)}</div>${note()}<h1>${head} ${e.length?`${e.length} escalation${e.length>1?'s wait':' waits'} for you.`:'Nothing is waiting for you.'}</h1>
  ${over?`<div class="warn">Dispatcher OVERDUE: last pass ${ago(disp.finished_at)} ago.</div>`:''}${missing?`<div class="ro">${missing} active session${missing>1?'s have':' has'} no folder on this machine, so ${missing>1?'their processes':'its process'} can't be checked, and the dispatcher status may be stale.</div>`:''}
- <div class="g"><div class="c s4"><h2>LOOP</h2><div class="big ${L.stopped?'amber':'lime'}">${L.stopped?'stopped':'running'}</div><div class="mono dim" style="margin-bottom:12px">phase ${L.phase} · cycle ${L.current_cycle} · empty cycles ${L.empty_cycles}<br>${disp.finished_at?`dispatcher ${ago(disp.finished_at)} ago (${esc(disp.result||'?')})`:'no dispatcher record on this machine'}</div>${ctl}<button class="b"${dis} onclick="loopCtl('dispatch')">dispatch</button>${S.actions.enabled?'':`<div class="ro">${ROmsg()}</div>`}</div>
- <div class="c s5">${c.id==null?'<h2>CYCLE</h2><p class="dim" style="margin:0">No cycles yet. Start the loop to run the first Planner.</p>':`<h2>${link('cycle',''+c.id,'CYCLE '+c.id)} · ${c.status} · planned ${ago(c.planned_at)} ago</h2><p style="margin:0 0 10px;font-size:14px;line-height:1.5">${esc(c.headline)}</p>`}${S.cycle_tasks.map(t=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0" onclick="go('task','${t.id}')"><span class="mono">${esc(t.shortname)}</span><span class="tag ${t.status}">${t.status}</span></div>`).join('')}</div>
- <div class="c s3"><h2>TOTALS</h2>${kv({cycles:N.cycles,'tasks accepted':(ts_.accepted||0)+' / '+N.tasks,'open backlog':N.backlog_open,audits:N.audits,cost:money(N.cost,N.credits)})}<button class="b" style="margin-top:12px" onclick="go('metrics')">cost and metrics →</button></div></div>
- ${e.map(x=>escCard(x)).join('')}${otherEsc().length?`<div class="oesc"><h2>OTHER OPEN ESCALATIONS · ${otherEsc().length}</h2>${otherEsc().map(x=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0" onclick="go('issue','${x.id}')"><span><b class="mono">${escId(x)}</b> ${esc(title(x))}</span><span class="mono dim" style="white-space:nowrap">${x.assigner_role} → ${x.assignee_role} · <span class="tag ${x.severity}">${x.severity}</span></span></div>`).join('')}<div class="cap">Assigned to the loop's own roles; nothing for you to answer.</div></div>`:''}
- <div class="g"><div class="c s12"><h2>REPOSITORIES</h2>${S.repos.length?'':'<div class="dim">No git repositories found in central/.</div>'}<table style="${S.repos.length?'':'display:none'}"><tr><th>repo</th><th>branch</th><th>state</th><th>commit</th><th>when</th><th>message</th></tr>${S.repos.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.branch)}</td><td>${r.dirty?`<span class="tag high">${r.dirty} changed</span>`:'<span class="tag">clean</span>'}${r.ahead?` <span class="tag">↑${r.ahead}</span>`:''}${r.behind?` <span class="tag high">↓${r.behind}</span>`:''}</td><td>${esc(r.commit)}</td><td>${ago(r.when)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(r.message)}</td></tr>`).join('')}</table></div></div>
- <div class="g"><div class="c s12"><h2>SESSIONS</h2>${S.sessions.length?`<table><tr><th>name</th><th>role</th><th>status</th><th>since</th><th>process</th></tr>${S.sessions.map(x=>`<tr class="r" tabindex="0" onclick="go('session','${x.name}')"><td>${esc(x.name)}</td><td>${x.role}</td><td><span class="tag ${x.status}">${x.status==='done'&&x.role!=='curator'?'waiting to be curated':x.status}</span></td><td>${ago(x.created_at)}</td><td>${x.status!=='active'?'—':x.alive===false?'<span class="tag blocking">gone</span>':x.alive==null?'<span class="tag high">folder missing</span>':'running'}</td></tr>`).join('')}</table>`:'<div class="dim">No sessions.</div>'}</div></div>`},
+ <div class="g"><div class="c s4"><h2>LOOP</h2><div class="big ${L.stopped?'amber':'lime'}">${L.stopped?'stopped':'running'}</div><div class="mono dim" style="margin-bottom:12px">phase ${esc(L.phase)} · cycle ${esc(L.current_cycle)} · empty cycles ${esc(L.empty_cycles)}<br>${disp.finished_at?`dispatcher ${ago(disp.finished_at)} ago (${esc(disp.result||'?')})`:'no dispatcher record on this machine'}</div>${ctl}<button class="b"${dis} onclick="loopCtl('dispatch')">dispatch</button>${S.actions.enabled?'':`<div class="ro">${ROmsg()}</div>`}</div>
+ <div class="c s5">${c.id==null?'<h2>CYCLE</h2><p class="dim" style="margin:0">No cycles yet. Start the loop to run the first Planner.</p>':`<h2>${link('cycle',''+c.id,'CYCLE '+c.id)} · ${esc(c.status)} · planned ${dt(c.planned_at)} · ${cycDur(c)}</h2><p style="margin:0 0 10px;font-size:14px;line-height:1.5">${esc(c.headline)}</p>`}${S.cycle_tasks.map(t=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0" data-a="${esc(t.id)}" onclick="go('task',this.dataset.a)"><span class="mono">${esc(t.shortname)}</span><span class="tag ${esc(t.status)}">${esc(t.status)}</span></div>`).join('')}</div>
+ <div class="c s3"><h2>TOTALS</h2>${kv({cycles:esc(N.cycles),'tasks accepted':esc((ts_.accepted||0)+' / '+N.tasks),'open backlog':esc(N.backlog_open),audits:esc(N.audits),cost:money(N.cost,N.credits)})}<button class="b" style="margin-top:12px" onclick="go('metrics')">cost and metrics →</button></div></div>
+ ${e.map(x=>escCard(x)).join('')}${otherEsc().length?`<div class="oesc"><h2>OTHER OPEN ESCALATIONS · ${otherEsc().length}</h2><table id="oesc"><tr><th>id</th><th>title</th><th>from → to</th><th>severity</th></tr>${otherEsc().map(x=>`<tr class="r" tabindex="0" data-a="${esc(x.id)}" onclick="go('issue',this.dataset.a)"><td class="mono">${escId(x)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(title(x))}</td><td class="mono dim" style="white-space:nowrap">${esc(x.assigner_role)} → ${esc(x.assignee_role)}</td><td><span class="tag ${esc(x.severity)}">${esc(x.severity)}</span></td></tr>`).join('')}</table><div class="cap">Assigned to the loop's own roles; nothing for you to answer.</div></div>`:''}
+ ${dashSess()}
+ <div class="g"><div class="c s12"><h2>REPOSITORIES</h2>${S.repos.length?'':'<div class="dim">No git repositories found in central/.</div>'}<table style="${S.repos.length?'':'display:none'}"><tr><th>repo</th><th>branch</th><th>state</th><th>commit</th>${thT('when')}<th>message</th></tr>${S.repos.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.branch)}</td><td>${r.dirty?`<span class="tag high">${esc(r.dirty)} changed</span>`:'<span class="tag">clean</span>'}${r.ahead?` <span class="tag">↑${esc(r.ahead)}</span>`:''}${r.behind?` <span class="tag high">↓${esc(r.behind)}</span>`:''}</td><td>${esc(r.commit)}</td><td>${when(r.when)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(r.message)}</td></tr>`).join('')}</table></div></div>`},
 metrics(){const M=get('m:'+MB,'/api/metrics?by='+MB);const N=S.counts;
- return `<div class="crumb">${link('dash','x','DASHBOARD')} / COST AND METRICS</div><h1>${money(N.cost,N.credits)} over ${N.cycles} cycles and ${N.usage_sessions} sessions</h1>${N.credits?'<div class="dim" style="margin:-10px 0 14px;font-size:13px">Claude sessions report dollars; Kiro sessions report credits. The two are shown separately and never added together.</div>':''}
+ return `<div class="crumb">${link('dash','x','DASHBOARD')} / COST AND METRICS</div><h1>${money(N.cost,N.credits)} over ${esc(N.cycles)} cycles and ${esc(N.usage_sessions)} sessions</h1>${N.credits?'<div class="dim" style="margin:-10px 0 14px;font-size:13px">Claude sessions report dollars; Kiro sessions report credits. The two are shown separately and never added together.</div>':''}
  <div class="seg" style="max-width:460px;margin-bottom:14px">${['month','day','hour','cycle'].map(v=>`<button class="b ${MB===v?'on':''}" onclick="setMB('${v}')">per ${v}</button>`).join('')}</div>
  ${M?'':LOADING}<div class="g"><div class="c s7"><h2>TASKS PER ${MB.toUpperCase()}</h2><div id="chTasks" style="height:260px"></div><div class="cap">${MB==='cycle'?'Click a column to open the cycle. ':'By when each task was curated (or finished). '}${M&&M.keys.length>120?'Drag across the chart to zoom. ':''}Source: loop.db tasks</div></div>
- <div class="c s5"><h2>COST BY ROLE${N.credits?' · bars in $':''}</h2><div id="chRole" style="height:260px"></div><div class="cap">Source: .10km/usage.jsonl</div></div></div>
+ <div class="c s5"><h2>COST BY ROLE</h2><div id="chRole" style="height:260px"></div><div class="cap">Source: .10km/usage.jsonl</div></div></div>
  <div class="g"><div class="c s12"><h2>COST PER ${MB.toUpperCase()}</h2><div id="chCost" style="height:260px"></div><div class="cap">Source: .10km/usage.jsonl</div></div></div>
- <div class="g"><div class="c s12" id="sess">${sessBlock()}</div></div>
- <button class="b" onclick="act('metrics',{}).then(r=>r.out&&showOut('10km metrics',r.out))">run 10km metrics</button>`},
+ <div class="g"><div class="c s12" id="sess">${sessBlock()}</div></div>`},
 issues(){const f=IF;const qs=new URLSearchParams({type:f.type,status:f.status,q:f.q,offset:f.off,limit:50});if(f.op==='to')qs.set('assignee_role','operator');if(f.op==='from')qs.set('assigner_role','operator');const R=get('iss:'+qs,'/api/issues?'+qs);
  const fb=(k,v)=>`<button class="b ${f[k]===v?'on':''}" onclick="IF.${k}='${v}';IF.off=0;render()">${v}</button>`;
- return `<div class="crumb">HISTORY / ISSUES</div><h1>${R?`${R.total} issue${R.total===1?'':'s'}`:'Issues'}</h1>
+ return `<div class="crumb">HISTORY / ISSUES</div><h1>${R?`${Number(R.total)} issue${R.total===1?'':'s'}`:'Issues'}</h1>
  <div class="seg" style="max-width:420px;margin-bottom:8px">${['all','escalation','backlog'].map(v=>fb('type',v)).join('')}</div><div class="seg" style="max-width:420px;margin-bottom:10px">${['all','open','answered','resolved'].map(v=>fb('status',v)).join('')}</div><div class="seg" style="max-width:420px;margin-bottom:10px">${[['all','all'],['to','to operator'],['from','from operator']].map(([v,l])=>`<button class="b ${(f.op||'all')===v?'on':''}" onclick="IF.op='${v}';IF.off=0;render()">${l}</button>`).join('')}</div>
  <input id="q" placeholder="Search titles, descriptions and resolutions" value="${esc(f.q)}" oninput="clearTimeout(window.__qt);window.__qt=setTimeout(()=>{IF.q=this.value;IF.off=0;render()},300)" style="max-width:520px;margin-bottom:14px">
- ${!R?LOADING:`<table><tr><th>id</th><th>type</th><th>severity</th><th>status</th><th>from → to</th><th>created</th><th>title</th></tr>${R.rows.map(i=>`<tr class="r" tabindex="0" onclick="go('issue','${i.id}')"><td>${escId(i)}</td><td>${i.type}</td><td><span class="tag ${i.severity}">${i.severity}</span></td><td>${i.status}</td><td>${i.assigner_role} → ${i.assignee_role}</td><td>${dt(i.created_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(title(i))}</td></tr>`).join('')}</table>${pager(R,'IF')}`}`},
+ ${!R?LOADING:`<table><tr><th>id</th><th>type</th><th>severity</th><th>status</th><th>from → to</th>${thT('created')}<th>title</th></tr>${R.rows.map(i=>`<tr class="r" tabindex="0" data-a="${esc(i.id)}" onclick="go('issue',this.dataset.a)"><td>${escId(i)}</td><td>${esc(i.type)}</td><td><span class="tag ${esc(i.severity)}">${esc(i.severity)}</span></td><td>${esc(i.status)}</td><td>${esc(i.assigner_role)} → ${esc(i.assignee_role)}</td><td>${when(i.created_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(title(i))}</td></tr>`).join('')}</table>${pager(R,'IF')}`}`},
 cycles(){const qs=new URLSearchParams({q:CF.q,offset:CF.off,limit:50});const R=get('cyc:'+qs,'/api/cycles?'+qs);
- return `<div class="crumb">HISTORY / CYCLES</div><h1>${R?R.total+' cycles':'Cycles'}</h1>
+ return `<div class="crumb">HISTORY / CYCLES</div><h1>${R?Number(R.total)+' cycles':'Cycles'}</h1>
  <input id="q" placeholder="Search headlines and reports" value="${esc(CF.q)}" oninput="clearTimeout(window.__qt);window.__qt=setTimeout(()=>{CF.q=this.value;CF.off=0;render()},300)" style="max-width:520px;margin-bottom:14px">
- ${!R?LOADING:`<table><tr><th>id</th><th>status</th><th>planned</th><th>tasks</th><th>cost</th><th>headline</th></tr>${R.rows.map(c=>`<tr class="r" tabindex="0" onclick="go('cycle','${c.id}')"><td>${c.id}</td><td>${c.status}</td><td>${dt(c.planned_at)}</td><td class="n">${c.ntasks}</td><td class="n">${c.cost||c.credits?money(c.cost,c.credits):'<span class="dim">—</span>'}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(clip(c.headline,160))}</td></tr>`).join('')}</table>${pager(R,'CF')}`}`},
-audits(){const R=get('audits','/api/audits');return `<div class="crumb">AUDITS</div><h1>${R?R.length+' audits':'Audits'}</h1>${!R?LOADING:`<table><tr><th>id</th><th>created</th><th>summary</th></tr>${R.map(a=>`<tr class="r" tabindex="0" onclick="go('audit','${a.id}')"><td>${a.id}</td><td>${dt(a.created_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(clip((a.summary||'').replace(/^#.*\n+/,''),160))}</td></tr>`).join('')}</table>`}`},
+ ${!R?LOADING:`<table><tr><th>id</th><th>status</th>${thT('planned')}<th>duration</th><th>tasks</th><th>cost</th><th>headline</th></tr>${R.rows.map(c=>`<tr class="r" tabindex="0" data-a="${esc(c.id)}" onclick="go('cycle',this.dataset.a)"><td>${esc(c.id)}</td><td>${esc(c.status)}</td><td>${when(c.planned_at)}</td><td class="n">${cycDur(c)}</td><td class="n">${esc(c.ntasks)}</td><td class="n">${c.cost||c.credits?money(c.cost,c.credits):'<span class="dim">—</span>'}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(clip(c.headline,160))}</td></tr>`).join('')}</table>${pager(R,'CF')}`}`},
+sessions(){const f=SF,qs=new URLSearchParams({q:f.q,offset:f.off,limit:50});if(f.role!=='all')qs.set('role',f.role);if(f.status!=='all')qs.set('status',f.status);if(f.closed!=='all')qs.set('closed',f.closed==='closed'?'true':'false');const R=get('ses:'+qs,'/api/sessions?'+qs);
+ const fb=(k,v)=>`<button class="b ${f[k]===v?'on':''}" onclick="SF.${k}='${v}';SF.off=0;render()">${v}</button>`,seg=(k,vs)=>`<div class="seg" style="max-width:560px;margin-bottom:8px">${vs.map(v=>fb(k,v)).join('')}</div>`;
+ return `<div class="crumb">HISTORY / SESSIONS</div><h1>${R?`${Number(R.total)} session${R.total===1?'':'s'}`:'Sessions'}</h1>
+ ${seg('role',['all','planner','worker','curator','auditor','operator'])}${seg('status',['all','active','done','expired','cancelled'])}${seg('closed',['all','open','closed'])}
+ <input id="q" placeholder="Search session names" value="${esc(f.q)}" oninput="clearTimeout(window.__qt);window.__qt=setTimeout(()=>{SF.q=this.value;SF.off=0;render()},300)" style="max-width:520px;margin-bottom:14px">
+ ${!R?LOADING:R.error||!R.rows?`<div class="warn">${esc(R.error||'No answer from the loop.')}</div>`:`${(R.totals||{}).cost_usd!=null||(R.totals||{}).credits!=null?`<div class="dim" style="margin-bottom:10px">Cost of these sessions: ${money(R.totals.cost_usd,R.totals.credits)}</div>`:''}${sessTable(R.rows)}${pager(R,'SF')}`}`},
+cycSessions(id){const R=get('cs:'+id,'/api/sessions?cycle='+id+'&limit=50');if(!R)return LOADING;if(R.error||!R.rows)return `<div class="dim" style="margin-top:18px">Sessions: ${esc(R.error||'no answer from the loop')}</div>`;if(!R.rows.length)return '';
+ return `<h2 style="margin-top:18px">SESSIONS · ${Number(R.total)}</h2>${R.totals.cost_usd!=null||R.totals.credits!=null?`<div class="dim" style="margin-bottom:8px">Cost: ${money(R.totals.cost_usd,R.totals.credits)}</div>`:''}${sessTable(R.rows)}`},
+audits(){const R=get('audits','/api/audits');return `<div class="crumb">AUDITS</div><h1>${R?Number(R.length)+' audits':'Audits'}</h1>${!R?LOADING:`<table><tr><th>id</th><th>created</th><th>summary</th></tr>${R.map(a=>`<tr class="r" tabindex="0" data-a="${esc(a.id)}" onclick="go('audit',this.dataset.a)"><td>${esc(a.id)}</td><td>${dt(a.created_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(clip((a.summary||'').replace(/^#.*\n+/,''),160))}</td></tr>`).join('')}</table>`}`},
 cycle(id){const c=get('c:'+id,'/api/cycle?id='+id);if(!c)return LOADING;if(c.error)return '<h1>No such cycle</h1>';const ts_=c.tasks,cost=c.usage.reduce((a,u)=>a+(u.total_cost_usd||0),0),cred=c.usage.reduce((a,u)=>a+(u.credits||0),0);
  const isCur=c.id===S.loop.current_cycle;const imp=/^Imported from project history/i.test(c.headline||'')&&!c.planner_session;
- return `<div class="crumb">CYCLE ${c.id} · ${c.status}${isCur&&S.loop.stopped?' · loop stopped':''}</div><h1>${esc(c.headline)}</h1>${imp?'<div class="ro">Imported from the project\'s history before it ran under 10km: it has no sessions, usage or curation of its own.</div>':fsm(['plan','execute','curate'],c.status==='open'?S.loop.phase:'curate')}
- <div class="g"><div class="c s5"><h2>RECORD</h2>${kv({status:c.status,planner_session:link('session',c.planner_session),planned_at:dt(c.planned_at),curator_session:link('session',c.curator_session),curated_at:dt(c.curated_at),cost:money(cost,cred),harness:[...new Set(c.usage.map(u=>u.harness))].join(', ')||'—'})}</div>
- <div class="c s7"><h2>TASKS</h2><table><tr><th>shortname</th><th>status</th><th>session</th><th>time</th></tr>${ts_.map(t=>`<tr class="r" tabindex="0" onclick="go('task','${t.id}')"><td>${esc(t.shortname)}</td><td><span class="tag ${t.status}">${t.status}</span></td><td>${esc(t.session||'—')}</td><td class="n">${t.started_at&&t.done_at?Math.round((ts(t.done_at)-ts(t.started_at))/60000)+'m':'—'}</td></tr>`).join('')}</table></div>
+ return `<div class="crumb">CYCLE ${esc(c.id)} · ${esc(c.status)}${isCur&&S.loop.stopped?' · loop stopped':''}</div><h1 class="hl">${esc(c.headline)}</h1>${imp?'<div class="ro">Imported from the project\'s history before it ran under 10km: it has no sessions, usage or curation of its own.</div>':fsm(['plan','execute','curate'],c.status==='open'?S.loop.phase:'curate')}
+ <div class="g"><div class="c s5"><h2>RECORD</h2>${kv({status:esc(c.status),planner_session:link('session',c.planner_session),planned_at:dt(c.planned_at),curator_session:link('session',c.curator_session),curated_at:dt(c.curated_at),duration:cycDur(c),cost:money(cost,cred),harness:esc([...new Set(c.usage.map(u=>u.harness))].join(', ')||'—')})}</div>
+ <div class="c s7"><h2>TASKS</h2><table><tr><th>shortname</th><th>status</th><th>session</th><th>time</th></tr>${ts_.map(t=>`<tr class="r" tabindex="0" data-a="${esc(t.id)}" onclick="go('task',this.dataset.a)"><td>${esc(t.shortname)}</td><td><span class="tag ${esc(t.status)}">${esc(t.status)}</span></td><td>${esc(t.session||'—')}</td><td class="n">${t.started_at&&t.done_at?dur(t.started_at,t.done_at):'—'}</td></tr>`).join('')}</table></div>
  ${imp&&!c.usage.length?'':`<div class="c s12"><h2>COST BY SESSION</h2>${c.usage.length?`<div id="chCyc" style="height:${70+30*c.usage.length}px"></div>`:'<div class="dim">No usage recorded.</div>'}</div>`}
  <div class="c s12"><h2>CURATOR'S REPORT</h2><div class="md">${c.report?md(c.report):'<span class="dim">Not curated yet.</span>'}</div></div></div>
- <button class="b" onclick="act('metrics',{cycle:${c.id}}).then(r=>r.out&&showOut('10km metrics --cycle ${c.id}',r.out))">10km metrics --cycle ${c.id}</button>`},
+ ${V.cycSessions(c.id)}`},
 task(id){const t=get('t:'+id,'/api/task?id='+encodeURIComponent(id));if(!t)return LOADING;if(t.error)return '<h1>No such task</h1>';const end=t.status==='rejected'?'rejected':t.status==='expired'?'expired':'accepted';
- return `<div class="crumb">${link('cycle',''+t.cycle,'CYCLE '+t.cycle)} / TASK ${short(t.id)}</div><h1>${esc(t.shortname)}</h1>${(!t.session&&!t.started_at&&t.status==='accepted'?'<div class="ro">Imported from project history: no session or timings were recorded.</div>':fsm(['waiting','active','done',end],t.status))}
+ return `<div class="crumb">${link('cycle',''+t.cycle,'CYCLE '+t.cycle)} / TASK ${esc(short(t.id))}</div><h1>${esc(t.shortname)}</h1>${(!t.session&&!t.started_at&&t.status==='accepted'?'<div class="ro">Imported from project history: no session or timings were recorded.</div>':fsm(['waiting','active','done',end],t.status))}
  <div class="g"><div class="c s8"><h2>INSTRUCTIONS</h2><div class="md">${md(t.instructions)}</div><h2 style="margin-top:16px">REPORT</h2><div class="md">${t.report?md(t.report):'<span class="dim">Not written yet.</span>'}</div></div>
- <div class="c s4"><h2>RECORD</h2>${kv({cycle:t.cycle,seq:t.seq,status:t.status,session:link('session',t.session),branch:esc(t.branch),created_at:dt(t.created_at),started_at:dt(t.started_at),done_at:dt(t.done_at),curated_at:dt(t.curated_at)})}</div></div>`},
-session(n){const D=get('s:'+n,'/api/session?name='+encodeURIComponent(n));if(!D)return LOADING;if(D.error)return '<h1>No such session</h1>';const s=D.session,us=D.usage,u=us[us.length-1]||{},task=D.task;const role=s?s.role:u.role;
+ <div class="c s4"><h2>RECORD</h2>${kv({cycle:esc(t.cycle),seq:esc(t.seq),status:esc(t.status),session:link('session',t.session),branch:esc(t.branch),created_at:dt(t.created_at),started_at:dt(t.started_at),done_at:dt(t.done_at),curated_at:dt(t.curated_at)})}</div></div>`},
+session(n){const D=get('s:'+n,'/api/session?name='+encodeURIComponent(n));if(!D)return LOADING;if(D.error)return '<h1>No such session</h1>';const s=D.session,us=D.usage,u=us[us.length-1]||{},task=D.task;const role=s?s.role:(u.role||(/^operator-/.test(n)?'operator':u.role));const op=role==='operator';
  const end=u.recorded_at,start=end&&u.duration_ms?new Date(+ts(end)-u.duration_ms):null;
- return `<div class="crumb">SESSION · ${role}</div><h1>${esc(n)}</h1>${s?fsm(['active',s.status==='expired'?'expired':'done'],s.status):'<div class="fsm"><span class="past">removed (curated)</span></div>'}
- ${s&&s.status==='active'&&s.alive===false?'<div class="warn">The process for this session is gone; the Dispatcher will expire it.</div>':''}${s&&s.status==='active'&&s.alive==null&&s.working_directory?'<div class="warn">This session\'s folder is missing on this machine, so its process can\'t be checked.</div>':''}
- <div class="g"><div class="c s4"><h2>RECORD</h2>${kv({role,cycle:s?s.cycle:u.cycle,status:s?s.status:'removed',handle:esc(s&&s.handle||'—'),started:s?dt(s.created_at):start?dt(start)+' <span class="dim">(from usage)</span>':'—',ended:s?(s.status==='active'?'—':dt(s.updated_at)):end?dt(end):'—',task:task?link('task',task.id,task.shortname):'—'})}
- <h2 style="margin-top:14px">USAGE</h2>${us.length?kv({cost:money(us.reduce((a,x)=>a+(x.total_cost_usd||0),0),us.reduce((a,x)=>a+(x.credits||0),0))+(us.length>1?` <span class="dim">(${us.length} runs)</span>`:''),turns:u.num_turns,time:u.duration_ms?Math.round(u.duration_ms/60000)+'m':'—','tokens out':u.output_tokens?.toLocaleString(),'cache read':u.cache_read_input_tokens?.toLocaleString(),harness:u.harness}):'<div class="dim">Not recorded yet.</div>'}
+ return `<div class="crumb">SESSION · ${esc(role)}</div><h1>${esc(n)}</h1>${s?(s.closed?`<div class="fsm"><span class="past">active</span><span class="past">${esc(s.status)}</span><span class="now">closed</span></div>`:fsm(['active',s.status==='expired'?'expired':'done'],s.status)):D.cancelled?'<div class="fsm"><span class="past">active</span><span class="now">cancelled</span></div>':'<div class="fsm"><span class="past">record removed</span></div>'}
+ ${s&&s.status==='active'&&s.alive===false?'<div class="warn">The process for this session is gone; the Dispatcher will expire it.</div>':''}${s&&s.status==='active'&&s.alive==null&&s.working_directory&&s.handle?'<div class="warn">This session\'s folder is missing on this machine, so its process can\'t be checked.</div>':''}${op?opBlock(n):''}
+ <div class="g"><div class="c s4"><h2>RECORD</h2>${kv({role:esc(role),cycle:esc(s?s.cycle:u.cycle),status:s?esc(s.status):D.cancelled?'cancelled':'removed',handle:esc(s&&s.handle||'—'),started:s?dt(s.started_at):start?dt(start)+' <span class="dim">(from usage)</span>':'—',ended:s?(s.ended_at?dt(s.ended_at):'—'):end?dt(end):'—',duration:s?sDur(s):'—',closed:s?(s.closed?'yes: history':'no'):'record removed',task:task?link('task',task.id,task.shortname):'—'})}
+ <h2 style="margin-top:14px">USAGE</h2>${us.length?kvs(runSums(us)):s&&s.closed&&(s.cost_usd!=null||s.credits!=null)?kv({cost:money(s.cost_usd,s.credits)}):'<div class="dim">Not recorded yet.</div>'}
  <h2 style="margin-top:14px">WORKING DIRECTORY</h2><div class="mono" style="word-break:break-all">${esc(s&&s.working_directory||'—')}</div></div>
- <div class="c s8"><h2>AGENT.LOG ${s&&s.status==='active'?'· live':''}</h2><div class="log ev" id="alog">loading…</div></div></div>
- ${s&&s.status==='active'?`<button class="b"${S.actions.enabled?'':' disabled'} onclick="if(confirm('Mark ${n} done?'))act('session-done',{name:'${n}'})">10km session done</button>`:''}`},
+ ${D.kind==='interactive'?'<div class="c s8"><h2>AGENT OUTPUT</h2><div class="dim">This agent runs on a terminal: its output is in the terminal above (terminal.log), not in agent.log.</div></div></div>':`<div class="c s8"><h2>AGENT.LOG ${s&&s.status==='active'?'· live':''}</h2><div class="log ev" id="alog">loading…</div></div></div>`}
+ ${s&&s.status==='active'&&!op?`<button class="b"${S.actions.enabled?'':' disabled'} data-n="${esc(n)}" onclick="if(confirm('Mark '+this.dataset.n+' done?'))act('session-done',{name:this.dataset.n})">10km session done</button>`:''}`},
 issue(id){const i=get('i:'+id,'/api/issue?id='+encodeURIComponent(id));if(!i)return LOADING;if(i.error)return '<h1>No such issue</h1>';
- return `<div class="crumb">${i.type.toUpperCase()} ${escId(i)} · ${i.assigner_role} → ${i.assignee_role}</div><h1>${esc(title(i))}</h1>${fsm(['open','answered','resolved'],i.status)}
+ return `<div class="crumb">${esc(String(i.type||'').toUpperCase())} ${escId(i)} · ${esc(i.assigner_role)} → ${esc(i.assignee_role)}</div><h1>${esc(title(i))}</h1>${fsm(['open','answered','resolved'],i.status)}
  <div class="g"><div class="c s8"><h2>DESCRIPTION</h2><div class="md">${md(i.description)}</div>${i.resolution?`<h2 style="margin-top:16px">RESOLUTION</h2><div class="md">${md(i.resolution)}</div>`:''}</div>
- <div class="c s4"><h2>RECORD</h2>${kv({id:short(i.id),severity:`<span class="tag ${i.severity}">${i.severity}</span>`,urgent_if:esc(i.urgent_if),assigner:link('session',i.assigner_session),created_at:dt(i.created_at)+' · '+ago(i.created_at)+' ago',answered_at:dt(i.answered_at),resolved_at:dt(i.resolved_at),branch:esc(i.branch)})}</div></div>
- ${i.status==='open'&&i.assignee_role==='operator'?`<label>YOUR DECISION, AS AN INSTRUCTION FOR THE LOOP</label>${S.actions.enabled?'':`<div class="ro">${ROmsg()}</div>`}<textarea id="ans-${i.id}" ${S.actions.enabled?'':'disabled'}></textarea>
- <button class="b p" ${S.actions.enabled?'':'disabled'} onclick="answerI('${i.id}')">answer</button>${!i.assigner_session?`<button class="b"${S.actions.enabled?'':' disabled'} onclick="answerI('${i.id}',1)">resolve</button>`:''}`:''}`},
+ <div class="c s4"><h2>RECORD</h2>${kv({id:esc(short(i.id)),severity:`<span class="tag ${esc(i.severity)}">${esc(i.severity)}</span>`,urgent_if:esc(i.urgent_if),assigner:link('session',i.assigner_session),created_at:dt(i.created_at)+' · '+ago(i.created_at)+' ago',answered_at:dt(i.answered_at),resolved_at:dt(i.resolved_at),branch:esc(i.branch)})}</div></div>
+ ${i.status==='open'&&i.assignee_role==='operator'?`<label>YOUR DECISION, AS AN INSTRUCTION FOR THE LOOP</label>${S.actions.enabled?'':`<div class="ro">${ROmsg()}</div>`}<textarea id="ans-${esc(i.id)}" ${S.actions.enabled?'':'disabled'}></textarea>
+ <button class="b p" ${S.actions.enabled?'':'disabled'} data-id="${esc(i.id)}" onclick="answerI(this.dataset.id)">answer</button>${!i.assigner_session?`<button class="b"${S.actions.enabled?'':' disabled'} data-id="${esc(i.id)}" onclick="answerI(this.dataset.id,1)">resolve</button>`:''}`:''}`},
 audit(id){const a=get('a:'+id,'/api/audit?id='+id);if(!a)return LOADING;if(a.error)return '<h1>No such audit</h1>';let p={};try{p=JSON.parse(a.period)}catch(e){}
- return `<div class="crumb">${link('audits','x','AUDITS')} / AUDIT ${a.id} · ${dt(a.created_at)}</div>${kv({period:dt(p.from)+' → '+dt(p.to)})}<div class="md" style="margin-top:12px">${md(a.summary)}</div>`},
+ return `<div class="crumb">${link('audits','x','AUDITS')} / AUDIT ${esc(a.id)} · ${dt(a.created_at)}</div>${kv({period:dt(p.from)+' → '+dt(p.to)})}<div class="md" style="margin-top:12px">${md(a.summary)}</div>`},
 goals(){const d=get('docs','/api/docs');if(!d)return LOADING;return `<div class="crumb">central/loop</div><div class="g"><div class="c s6"><div class="md">${md(d.GOALS)}</div></div><div class="c s6"><div class="md">${md(d.PLAN)}</div></div><div class="c s12"><div class="md">${md(d.LEARNINGS)}</div></div></div>`},
-status(){return `<div class="crumb">10km status</div><h1>Status report</h1><button class="b" id="stbtn" onclick="refreshStatus()">refresh</button> <span class="mono dim" id="stat">${STATUS_AT?'as of '+hm(STATUS_AT):''}</span><pre class="rep" id="rep">running 10km status…</pre>`},
-launch(){return `<div class="crumb">LAUNCH SESSION</div><h1>Start an operator session</h1>
- <div style="max-width:620px"><label>USERNAME</label><input id="u" value="${esc(LS.get('mtv-user')||'')}" placeholder="your username" oninput="lc()">
- <label>MODE</label><div class="seg"><button class="b on" id="m2" onclick="mode(2)">no agent</button></div>
- <label>FIRST MESSAGE (optional; makes it one-shot)</label><textarea id="msg" oninput="lc()" placeholder="e.g. Merge origin/main into the loop branch"></textarea>
- <div class="cmd" id="lcmd"></div><button class="b p" id="lb" onclick="doLaunch()">launch</button><button class="b" onclick="go('dash')">cancel</button>
- <p class="dim" style="font-size:13px" id="lnote"></p></div>`},
+status(){const R=STATUS_R,G=R&&R.status,txt=R?(R.out||'')+((R.err||R.error)?(R.out?'\n':'')+(R.err||R.error):''):'';
+ return `<div class="crumb">${G?'10km status --json':'10km status'}</div><h1>Status report${G&&G.project?' · '+esc(G.project):''}</h1><button class="b" id="stbtn" onclick="refreshStatus()"${STATUS_BUSY?' disabled':''}>refresh</button> <span class="mono dim" id="stat">${STATUS_BUSY&&R?'refreshing…':G&&G.generated_at?'as of '+dt(G.generated_at):STATUS_AT?'as of '+hm(STATUS_AT):''}</span>
+ ${!R?'<pre class="rep" id="rep">running 10km status…</pre>':G?statusPage(G):`${R.note?`<div class="ro">${esc(R.note)}</div>`:''}<pre class="rep" id="rep">${esc(txt)}</pre>`}`},
+launch(){const it=LK==='term',se=it?TT():sessSt();return `<div class="crumb">LAUNCH SESSION</div><h1>Start ${it?'an interactive':'a one-shot'} operator session</h1>
+ <div class="seg" id="lkind"><button class="b${it?'':' on'}" id="lk-one" onclick="setLK('one')">one-shot</button><button class="b${it?' on':''}" id="lk-term" onclick="setLK('term')">interactive</button></div>
+ <div style="max-width:620px">${se.enabled?'':`<div class="ro" id="lro">${esc(se.reason)}</div>`}<label>USERNAME</label><input id="u" value="${esc(LS.get('mtv-user')||'')}" placeholder="your username" oninput="lc()"${se.enabled?'':' disabled'}>
+ ${it?'':`<label>INSTRUCTIONS (required)</label><textarea id="msg" oninput="lc()" placeholder="e.g. Merge origin/main into the loop branch, commit, then mark the session done"${se.enabled?'':' disabled'}></textarea>`}
+ <div class="cmd" id="lcmd"></div><button class="b p" id="lb" onclick="doLaunch()"${se.enabled?'':` disabled title="${esc(se.reason)}"`}>${it?'start':'launch'}</button><button class="b" onclick="go('dash')">cancel</button>
+ <p class="dim" style="font-size:13px" id="lnote">${it?"Creates the session (a worktree of every repo on its own branch) and runs your agent (OPERATOR_AGENT) interactively, with its permission checks off, on a terminal held in the background. You talk with it in the terminal on the session's page; closing the browser doesn't stop it, and its page replays what happened when you come back.":"Creates the session (a worktree of every repo on its own branch) and runs your agent (OPERATOR_AGENT) on these instructions, unattended and with its permission checks off, in the background: closing the browser doesn't stop it. Watch it on the session's page; stop it, mark it done or cancel it there."}</p></div>`},
 settings(){return `<div class="crumb">SETTINGS</div><h1>Appearance</h1><h2>LIGHT THEMES</h2><div class="tgrid">${Object.entries(TH.light).map(([k,p])=>tcard(k,p)).join('')}</div>
  <h2>DARK THEMES</h2><div class="tgrid">${Object.entries(TH.dark).map(([k,p])=>tcard(k,p)).join('')}</div>
  <h2>GENERAL</h2><div class="setrow"><div>Follow system appearance<small>Ledger in light mode, Midnight in dark mode</small></div><button class="b" onclick="autoTheme()">use system</button></div>
- <div class="setrow"><div>Loop root<small>From mtv's settings file or command line</small></div><span class="mono">${esc(S.root)}</span></div>
- <div class="setrow"><div>Actions<small>Start mtv with --allow-actions. Commands run with the loop's own 10km (central/loop/bin, host.env sourced).</small></div><span class="mono">${S.actions.enabled?'enabled':esc(S.actions.reason)}</span></div>
+ <div class="setrow" id="about"><div>Versions<small>mtv's, and the shown loop's 10km: from its status (10km 0.2 and later, with the commit), else what its MCP server reports.</small></div><span class="mono">mtv ${esc(S.version)} · ${esc(tkv(S.tenkm))}</span></div>
+ ${loopRows()}
+ <div class="setrow"><div>Actions<small>Start mtv with --allow-actions. Actions are tool calls of the loop's own 10km mcp (central/loop/bin).</small></div><span class="mono">${S.actions.enabled?'enabled':esc(S.actions.reason)}</span></div>
+ <div class="setrow"><div>Sessions<small>Start mtv with --allow-sessions (and --allow-actions) to launch operator sessions and their agents. Stopping, cancelling and marking done need actions only.</small></div><span class="mono">${sessSt().enabled?'enabled':esc(sessSt().reason)}</span></div>
  <div class="setrow"><div>Refresh interval</div><select style="width:120px" onchange="setRefresh(+this.value)">${[5,10,30,60].map(v=>`<option value="${v}" ${v===REF?'selected':''}>${v} s</option>`).join('')}</select></div>`}};
+function sessTable(rows){const span=sDur,has=f=>rows.some(x=>(x.usage||{})[f]!=null);
+ const C=[['agent','duration_ms'],['turns','num_turns'],['in tok','input_tokens'],['out tok','output_tokens']].filter(([,f])=>has(f));
+ const n=v=>v==null?'<span class="dim">—</span>':Math.round(v).toLocaleString(),agent=u=>u&&u.duration_ms!=null?secs(u.duration_ms/1000):'<span class="dim">—</span>';
+ return `<table><tr><th>session</th><th>role</th><th>cycle</th><th>status</th>${thT('started')}<th>duration</th>${C.map(([h])=>`<th>${h}</th>`).join('')}<th>cost</th></tr>${rows.map(x=>{const u=x.usage||{};return `<tr class="r" tabindex="0" data-name="${esc(x.name)}" onclick="go('session',this.dataset.name)"><td>${esc(x.name)}</td><td>${esc(x.role)}</td><td>${esc(String(x.cycle??'—'))}</td><td>${esc(x.status)}${x.closed?'':' <span class="tag">open</span>'}</td><td>${when(x.started_at)}</td><td class="n">${span(x)}</td>${C.map(([,f])=>`<td class="n">${f==='duration_ms'?agent(u):n(u[f])}</td>`).join('')}<td class="n">${x.cost_usd!=null||x.credits!=null?money(x.cost_usd,x.credits):'<span class="dim">—</span>'}</td></tr>`}).join('')}</table>`}
+/* Settings: every loop mtv watches (from mtv's settings file or command line), the one shown marked. */
+let LOOPS_AT=0;
+async function refreshLoops(){if(Date.now()-LOOPS_AT<REF*1000)return;LOOPS_AT=Date.now();   /* at most once a refresh interval */
+ try{const r=await fetch('/api/loops',{cache:'no-store'});if(!r.ok)return;const L=(await r.json()).loops;
+  if(JSON.stringify(L)!==JSON.stringify(LOOPS)){LOOPS=L;switcher();if(view==='settings')render()}}catch(e){}}
+function loopRows(){refreshLoops();const L=LOOPS&&LOOPS.length?LOOPS:[{id:LOOP,name:S.name,root:S.root,exec:S.exec}];
+ return `<h2 style="margin-top:18px">LOOPS · ${L.length}</h2><div class="dim" style="font-size:13px;margin-bottom:6px">From mtv's settings file or command line. A loop with an exec prefix is reached through that command, and its root is the loop as that command sees it.</div>`+
+ L.map(l=>{const cur=l.id===LOOP,st=l.error?'unavailable':l.phase?`${l.stopped?'stopped'+(l.reason?' ('+l.reason+')':''):'running'}, ${l.phase}, cycle ${l.current_cycle} · ${tkv(l.tenkm)}`:'';
+  return `<div class="setrow"><div>${cur?'<b>'+esc(l.name)+'</b> <span class="tag">shown</span>':`<a href="${esc(loopURL(l.id,'#/settings'))}">${esc(l.name)}</a>`}<small>${esc(st)}${l.error?': '+esc(l.error):''}</small></div>
+   <span class="mono" style="text-align:right">${esc(l.root||'')}${l.exec?`<br><span class="dim">${esc(l.exec.join(' '))}</span>`:''}</span></div>`}).join('')}
 function showOut(t,o){$('#main').insertAdjacentHTML('beforeend',`<h2 style="margin-top:18px">${esc(t)}</h2><pre class="rep">${esc(o)}</pre>`)}
-async function refreshStatus(){const el=$('#rep');if(el&&STATUS_OUT==null)el.textContent='running 10km status…';$('#stbtn')&&($('#stbtn').disabled=true);const r=await api('/api/status');STATUS_OUT=(r.out||'')+(r.err?'\n'+r.err:'');STATUS_AT=new Date();if($('#rep'))$('#rep').textContent=STATUS_OUT;if($('#stat'))$('#stat').textContent='as of '+hm(STATUS_AT);$('#stbtn')&&($('#stbtn').disabled=false)}
-let STATUS_AT=null;
+/* The status view: status.get's object (10km 0.2) as a page, else status.report's text. */
+let STATUS_R=null,STATUS_AT=null,STATUS_BUSY=false;
+async function refreshStatus(){if(STATUS_BUSY)return;STATUS_BUSY=true;const lp=LOOP;if(view==='status')render();let r;
+ try{r=await api('/api/status')}catch(e){r={out:'',err:String(e&&e.message||e)}}STATUS_BUSY=false;if(lp!==LOOP){if(view==='status')render();return}STATUS_R=r;STATUS_AT=new Date();if(view==='status')render()}
+function stIssues(k){IF=k==='esc'?{type:'escalation',status:'open',op:'to',q:'',off:0}:{type:'all',status:'answered',op:'from',q:'',off:0};go('issues')}
+/* `10km status --json` (format 1, 10km's docs/usage.md "Status as JSON"): times are ISO, durations seconds,
+   "ago" is generated_at minus the time. Fields may be added: read each defensively. */
+function statusPage(G){const now=ts(G.generated_at),L=G.loop||{},D=G.dispatcher||{},B=G.budget,C=G.cycle,SS=G.sessions||{},act=SS.active||[],ina=SS.inactive||[],SEV=['blocking','high','low'];
+ const ago_=t=>t&&now?secs((now-ts(t))/1000)+' ago':'—',sd=v=>v==null?'—':secs(v),tag=x=>`<span class="tag ${esc(x)}">${esc(x)}</span>`,n=v=>esc(String(v??'—'));
+ const num_=x=>Number(x)||0,cnt=m=>SEV.reduce((a,k)=>a+num_((m||{})[k]),0);
+ const more=(m,k)=>cnt(m)?`<div class="dim" style="margin-top:6px;font-size:13px" data-more="${k}">and ${cnt(m)} more: ${SEV.filter(x=>num_(m[x])).map(x=>num_(m[x])+' '+x).join(', ')} · <a href="#/issues" style="color:inherit" onclick="stIssues('${k}');return false">list them</a></div>`:'';
+ const amt=v=>B.unit==='dollars'?'$'+Number(v).toFixed(2):Math.round(Number(v)*10)/10;
+ const budget=B==null?'<span class="dim">none set</span>':!B.valid?`<span class="amber">${esc(B.error||'not valid')}</span> <span class="dim">(from ${esc(B.source||'?')}; not checked)</span>`
+  :`${amt(B.spent)} of ${amt(B.total)}${B.unit==='dollars'?'':' '+esc(B.unit)} spent (${n(B.percent)}%)${B.dollars_not_counted?' <span class="dim">· some runs report credits; dollars are not counted</span>':''}`;
+ const lp=D.last_pass,rl=D.run_loop||{},esc_=G.escalations||[],ans=G.answered||[],repos=G.repos||[],au=G.audits||{};
+ const row=(x,what)=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0" data-id="${esc(x.id)}" onclick="go('issue',this.dataset.id)"><span><b class="mono">${escId(x)}</b> ${esc(title(x))} <span class="dim">· ${what}</span></span>${tag(x.severity)}</div>`;
+ return `${D.overdue?`<div class="warn">Dispatcher OVERDUE: no pass within DISPATCH_INTERVAL (${n(D.interval_secs)}s) on a loop that isn't stopped. Run 10km start, or check your scheduler.</div>`:''}
+ <div class="g" id="stloop"><div class="c s6"><h2>LOOP</h2>${kv({state:L.stopped?`<span class="amber">stopped</span>${L.reason?' ('+esc(L.reason)+')':''}`:'<span class="lime">running</span>',phase:n(L.phase),cycle:n(L.cycle),'empty cycles':L.empty_cycles?n(L.empty_cycles)+' in a row':'0',budget})}</div>
+ <div class="c s6"><h2>DISPATCHER</h2>${kv({'last pass':lp?`${dt(lp.finished_at)} · ${ago_(lp.finished_at)} (${esc(lp.result||'?')})`:'none recorded','run-loop':rl.running?'running'+(rl.pid!=null?' (pid '+n(rl.pid)+')':''):'not running',interval:D.interval_secs!=null?n(D.interval_secs)+'s':'—'})}</div></div>
+ <div class="g"><div class="c s12" id="stcycle">${C?`<h2>${link('cycle',String(C.id),'CYCLE '+C.id)} · ${esc(C.status)} · planned ${dt(C.planned_at)}${C.status==='open'&&C.planned_at&&now?' · '+secs((now-ts(C.planned_at))/1000)+' so far':''}</h2>${C.headline?`<p style="margin:0 0 10px;font-size:14px">${esc(C.headline)}</p>`:''}
+  ${(C.tasks||[]).length?`<table><tr><th>task</th><th>status</th><th>session</th></tr>${C.tasks.map(t=>`<tr class="r" tabindex="0" data-id="${esc(t.id)}" onclick="go('task',this.dataset.id)"><td>${esc(t.shortname)}</td><td>${tag(t.status)}</td><td>${esc(t.session||'—')}</td></tr>`).join('')}</table>`:'<div class="dim">No tasks.</div>'}${C.report?`<h2 style="margin-top:14px">REPORT</h2><div class="md">${md(C.report)}</div>`:''}`:'<h2>CYCLE</h2><div class="dim">No cycles yet.</div>'}</div></div>
+ <div class="g"><div class="c s12" id="stsess"><h2>ACTIVE SESSIONS · ${act.length}</h2>${act.length?`<table><tr><th>session</th><th>role</th><th>cycle</th>${thT('started')}<th>running for</th><th>process</th></tr>${act.map(x=>`<tr class="r" tabindex="0" data-name="${esc(x.name)}" onclick="go('session',this.dataset.name)"><td>${esc(x.name)}</td><td>${esc(x.role)}</td><td>${n(x.cycle)}</td><td>${when(x.started_at)}</td><td class="n">${sd(x.running_secs)}${x.timeout_secs!=null?' <span class="dim">of '+sd(x.timeout_secs)+'</span>':''}</td><td>${x.pid!=null?'pid '+n(x.pid):esc(x.handle||'no handle')}</td></tr>`).join('')}</table>`:'<div class="dim">None.</div>'}
+  ${ina.length?`<h2 style="margin-top:14px">WAITING TO BE CURATED OR CLOSED · ${ina.length}</h2><table><tr><th>session</th><th>role</th><th>cycle</th><th>status</th>${thT('started')}<th>ran</th></tr>${ina.map(x=>`<tr class="r" tabindex="0" data-name="${esc(x.name)}" onclick="go('session',this.dataset.name)"><td>${esc(x.name)}</td><td>${esc(x.role)}</td><td>${n(x.cycle)}</td><td>${esc(x.status)}</td><td>${when(x.started_at)}</td><td class="n">${sd(x.ran_secs)}</td></tr>`).join('')}</table>`:''}</div></div>
+ <div class="g"><div class="c s6" id="stesc"><h2>ESCALATIONS TO YOU · ${esc_.length+cnt(G.escalations_more)}</h2>${esc_.length?esc_.map(x=>row(x,`raised ${dt(x.created_at)}, open for ${sd(x.open_secs)}`)).join(''):'<div class="dim">None.</div>'}${more(G.escalations_more,'esc')}</div>
+ <div class="c s6" id="stans"><h2>ANSWERED, FOR YOU TO RESOLVE · ${ans.length+cnt(G.answered_more)}</h2>${ans.length?ans.map(x=>row(x,`${esc(x.type||'')} answered ${dt(x.answered_at)}, ${ago_(x.answered_at)}`)).join(''):'<div class="dim">None.</div>'}${more(G.answered_more,'ans')}
+  <h2 style="margin-top:14px">COUNTS</h2>${kv({'escalations to other roles':n(G.other_escalations),'open backlog items':n(G.backlog_open),audits:n(au.count)+(au.last_at?` <span class="dim">· last ${dt(au.last_at)}, ${ago_(au.last_at)}</span>`:'')})}</div></div>
+ <div class="g"><div class="c s12" id="strepos"><h2>REPOSITORIES</h2>${repos.length?`<table><tr><th>repo</th><th>branch</th><th>commit</th>${thT('when')}<th>message</th></tr>${repos.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.branch||'—')}</td><td>${esc(r.commit||'—')}</td><td>${r.committed_at?when(r.committed_at):'—'}</td><td style="font-family:var(--page-sans);white-space:normal">${r.commit?esc(r.subject||''):'<span class="dim">(no commits)</span>'}</td></tr>`).join('')}</table>`:'<div class="dim">No repositories.</div>'}</div></div>
+ <div class="cap mono" id="stver">${esc(tkv(G.version&&{version:G.version.tenkm,commit:G.version.commit}))}</div>`}
 async function loadLog(n){const r=await api('/api/log?session='+encodeURIComponent(n));const el=$('#alog');if(!el)return;const l=r.events||[];
  if(!r.exists){el.innerHTML='<span class="dim">No agent.log: the session\'s folder has been removed.</span>';return}
- el.innerHTML=(r.truncated?'<div class="dim">(showing the end of a large log)</div>':'')+(l.length?l.map(e=>`<div class="${e.k}">${e.k==='tool'?'▸ ':e.k==='result'?'■ result'+(e.cost!=null?` · $${e.cost.toFixed(2)} · ${e.turns} turns`:'')+'\n':''}${esc(e.t)}</div>`).join(''):'<span class="dim">(empty)</span>');el.scrollTop=1e9}
-let md_=2;function mode(m){md_=m;[1,2].forEach(i=>$('#m'+i).classList.toggle('on',i===m));lc()}
-function lc(){const u=$('#u').value;md_=2;$('#lb').disabled=!S.actions.enabled;$('#lnote').innerHTML='Creates the session and its worktrees. Work in them from your own shell, then mark the session done. To start one with an agent, run <code>10km session start '+esc(u)+'</code> in your own terminal.';$('#lcmd').textContent=`$ 10km session start ${u} --no-agent`}
-async function doLaunch(){const u=$('#u').value;if(md_===1&&!confirm('Run the operator agent once, in the background, with this message?'))return;LS.set('mtv-user',u);const r=await act('session-start',{user:u,noagent:md_===2,message:md_===2?'':$('#msg').value});if(r.out)showOut('output',r.out+(r.err||''))}
+ el.innerHTML=(r.truncated?'<div class="dim">(showing the end of a large log)</div>':'')+(l.length?l.map(e=>`<div class="${esc(e.k)}">${e.k==='tool'?'▸ ':e.k==='result'?'■ result'+(e.cost!=null?` · $${Number(e.cost).toFixed(2)} · ${esc(e.turns)} turns`:'')+'\n':''}${e.k==='say'||e.k==='result'?`<div class="md">${md(e.t)}</div>`:esc(e.t)}</div>`).join(''):'<span class="dim">(empty)</span>');el.scrollTop=1e9}
+const sessSt=()=>(S.actions.sessions)||{enabled:false,reason:S.actions.reason||'Read-only.'};
+const shq=t=>/^[A-Za-z0-9._\/=:@%+-]+$/.test(t)?t:"'"+String(t).replace(/'/g,"'\\''")+"'";
+let LK=LS.get('mtv-lk')==='term'?'term':'one';
+function setLK(k){const u=$('#u');if(u&&u.value.trim())LS.set('mtv-user',u.value.trim());LK=k;LS.set('mtv-lk',k);render()}
+/* The new terminal's size: what fits the session page's terminal box, roughly; the page fits it exactly. */
+function termGuess(){const w=($('#main')||document.body).clientWidth;return [Math.max(40,Math.min(300,Math.floor((w-80)/7.8))),Math.max(10,Math.min(100,Math.floor(innerHeight*0.6/17)))]}
+function lc(){const u=$('#u').value.trim();if(LK==='term'){const [c,r]=termGuess();$('#lb').disabled=!TT().enabled||!u;$('#lcmd').textContent=`$ 10km session start ${u?shq(u):'<username>'} --terminal --cols ${c} --rows ${r}`;return}
+ const m=$('#msg').value;$('#lb').disabled=!sessSt().enabled||!u||!m.trim();$('#lcmd').textContent=`$ 10km session start ${u?shq(u):'<username>'} --detach -- ${m.trim()?shq(m):'<instructions>'}`}
+const SNAME=/^[A-Za-z0-9._-]+$/;
+async function doLaunch(){if(LK==='term')return doStartTerm();const u=$('#u').value.trim(),m=$('#msg').value;if(!u||!m.trim()){toast('Write a username and the instructions first');return}
+ if(!confirm(`Start a one-shot session for ${u}?\n\nYour agent runs these instructions unattended, with its permission checks off, until it finishes or you stop it.`))return;LS.set('mtv-user',u);
+ const r=await act('session-start',{user:u,message:m},'session started');if(r.error)return;const name=(r.out||'').trim().split('\n').pop().trim();
+ if(r.code===0&&SNAME.test(name)){$('#msg').value='';go('session',name)}else showOut('output',(r.out||'')+(r.err||''))}
+async function doStartTerm(){const u=$('#u').value.trim();if(!u){toast('Write a username first');return}const [cols,rows]=termGuess();
+ if(!confirm(`Start an interactive session for ${u}?\n\nYour agent runs with its permission checks off; you talk with it in the terminal on the session's page.`))return;LS.set('mtv-user',u);
+ const r=await act('session-start-interactive',{user:u,cols,rows},'session started');if(r.error)return;const name=(r.out||'').trim().split('\n')[0].trim();
+ if(r.code===0&&SNAME.test(name))go('session',name);else showOut('output',(r.out||'')+(r.err||''))}
+let NOTE=null;function note(){return NOTE?`<div class="ro" style="white-space:pre-wrap"><b>${esc(NOTE.t)}</b><br>${esc(NOTE.x)}<br><button class="b" style="margin-top:8px" onclick="NOTE=null;render()">dismiss</button></div>`:''}
+const OPS={};
+const opFiles=O=>((O.worktrees||{}).repos||[]).flatMap(r=>r.files.map(f=>r.repo+'/'+f.slice(3)).concat(r.files_truncated?[`${r.repo}: and ${r.files_total-r.files.length} more`]:[]));
+const opBranches=O=>((O.worktrees||{}).repos||[]).map(r=>`${r.repo}: ${r.branch||'(detached)'}${r.ahead?` (${r.ahead} commit${r.ahead>1?'s':''} not on ${r.main_branch})`:''}`);
+async function opAct(k,n){const O=OPS[n];if(!O)return;const files=opFiles(O),lost=files.length?`\n\nThese uncommitted files will be lost:\n${files.join('\n')}`:'';
+ const msg={stop:`Stop the agent of ${n}?\n\nIt is stopped within KILL_GRACE. The session stays active with its commits; uncommitted changes stay in its worktrees, and the stopped run can't be resumed.`,
+  done:`Mark ${n} done?\n\nThe Curator merges its committed work; the session can't be made active again.${lost}`,
+  cancel:`Cancel ${n}?\n\nIts work won't be merged: the agent is stopped and the session's worktrees, folder and record are removed. This can't be undone.${lost}\n\nThe commits stay on these branches:\n${opBranches(O).join('\n')||'(none)'}`}[k];
+ if(!confirm(msg))return;const r=await act('session-'+k,{name:n},{stop:'agent stopped',done:'marked done',cancel:'session cancelled'}[k]);
+ if(!r.error&&k==='cancel'&&r.code===0){NOTE={t:`${n} cancelled. Its branches keep the commits:`,x:(r.out||'').trim()||opBranches(O).join('\n')};go('dash')}
+ else if(!r.error&&r.code!==0)showOut('output',(r.out||'')+(r.err||''))}
+function opBlock(n){const O=get('os:'+n,'/api/opsession?name='+encodeURIComponent(n));if(!O)return LOADING;if(O.error)return `<div class="warn">${esc(O.error)}</div>`;OPS[n]=O;
+ const W=O.worktrees,col={running:'lime',merged:'lime',exited:'amber',removed:'',cancelled:'amber',done:'',active:'',expired:'amber'}[O.state]||'';
+ const st=`<div class="big ${col}" id="opstate" data-state="${esc(O.state)}">${esc(O.label)}</div><div class="mono dim" style="margin-bottom:10px">${O.kind?esc(O.kind.replace('_','-'))+' session':'operator session'}${O.user?' · '+esc(O.user):''}${O.started_at?' · started '+dt(O.started_at)+' · '+sDur(O):''}${O.state==='exited'&&O.exit_code==null?' · exit code unknown':''}${O.state!=='exited'&&O.exit_code!=null?' · agent exited '+esc(O.exit_code):''}</div>`;
+ const cn=O.state==='cancelled'?`<div id="opcancel"><div class="kv" style="margin-bottom:12px"><span>cancelled</span><span>${O.cancelled_at?esc(dt(O.cancelled_at))+' ('+ago(O.cancelled_at)+' ago)':'—'}</span><span>by user</span><span>${esc(O.user||'—')}</span></div><p class="dim" style="font-size:13px">Cancelled with <span class="mono">10km session cancel</span>: its work was not merged, and its worktrees are gone. Its branches keep the commits.</p><h2>KEPT BRANCHES</h2>${O.branches.length?`<table id="opbranches"><tr><th>repo</th><th>branch</th><th>last commit</th>${thT('when')}<th>subject</th></tr>${O.branches.map(b=>`<tr><td>${esc(b.repo)}</td><td>${esc(b.branch)}</td><td>${esc((b.sha||'—').slice(0,12))}</td><td>${b.time?when(b.time):'—'}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(b.subject||'')}</td></tr>`).join('')}</table>`:'<div class="dim">No branches were kept.</div>'}</div>`:'';
+ const esc_=O.escalations.length?`<h2>OPEN ISSUES NAMING IT</h2><div id="opissues">${O.escalations.map(x=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0" data-a="${esc(x.id)}" onclick="go('issue',this.dataset.a)"><span><b class="mono">${escId(x)}</b> ${esc(title(x))}</span><span><span class="tag">${esc(x.type||'issue')}</span> <span class="tag ${esc(x.severity)}">${esc(x.severity)}</span></span></div>`).join('')}</div>`:'';
+ const cm=O.state==='merged'?`<h2>COMMITS ON MAIN</h2><table><tr><th>repo</th><th>commit</th><th>when</th><th>subject</th></tr>${O.commits.map(c=>`<tr><td>${esc(c.repo)}</td><td>${esc(c.sha.slice(0,12))}</td><td>${ago(c.time)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(c.subject)}</td></tr>`).join('')}</table>`:'';
+ const wt=W?`<h2>WORKTREES</h2><table id="opwt"><tr><th>repo</th><th>branch</th><th>ahead / behind</th><th>uncommitted</th><th>diffstat</th></tr>${W.repos.map(r=>{const d=r.diffstat;return `<tr><td>${esc(r.repo)}</td><td>${esc(r.branch||'—')}</td><td>${r.ahead==null?'—':`<span class="tag">↑${esc(r.ahead)}</span> <span class="tag ${r.behind?'high':''}">↓${esc(r.behind)}</span>`}</td><td style="white-space:normal">${r.files_total?`<span class="tag high">${esc(r.files_total)}</span> ${r.files.map(f=>esc(f.slice(3))).join(', ')}${r.files_truncated?' …':''}`:'<span class="tag">clean</span>'}</td><td style="white-space:normal">${d&&d.files?`${esc(d.files)} file${d.files>1?'s':''} <span class="lime">+${esc(d.insertions)}</span> <span class="amber">−${esc(d.deletions)}</span><div class="dim">${d.rows.map(x=>esc(x.path)).join(', ')}${d.truncated?' …':''}</div>`:'—'}</td></tr>`}).join('')}</table>${W.repos.some(r=>r.commits.length)?`<details style="margin-top:8px"><summary class="mono dim" style="cursor:pointer">commits not on main</summary><table>${W.repos.flatMap(r=>r.commits.map(c=>`<tr><td>${esc(r.repo)}</td><td>${esc(c.sha.slice(0,12))}</td><td>${ago(c.time)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(c.subject)}</td></tr>`)).join('')}</table></details>`:''}`:O.worktrees_error?`<div class="warn">${esc(O.worktrees_error)}</div>`:'';
+ const live=!O.closed&&(O.status==='active'||O.status==='done');   /* a closed session is history: no actions */const en=S.actions.enabled;
+ const cancelB=`<button class="b kill" data-n="${esc(n)}" onclick="opAct('cancel',this.dataset.n)">cancel session</button>`;
+ const btn=!live?'':!en?`<div class="ro">${ROmsg()}</div>`:O.status==='done'?`<div style="margin-top:12px" id="opbtn"><p class="dim" id="opdone" style="font-size:13px">Done: the Curator merges its commits and closes the session at its next pass.${O.alive===true?' Its agent is still running: stop it when you have finished with it (closing the session stops it too).':O.kind==='interactive'&&O.alive==null?' Its agent may still be running: stop it when you have finished with it (closing the session stops it too).':''}</p>${O.alive===true||O.kind==='interactive'&&O.alive==null?`<button class="b" data-n="${esc(n)}" onclick="opAct('stop',this.dataset.n)">stop agent</button>`:''}${cancelB}</div>`
+  :`<div style="margin-top:12px" id="opbtn"><button class="b"${O.alive===true?'':' disabled title="No agent of this session is running"'} data-n="${esc(n)}" onclick="opAct('stop',this.dataset.n)">stop agent</button><button class="b" data-n="${esc(n)}" onclick="opAct('done',this.dataset.n)">mark done</button>${cancelB}</div>`;
+ const term=O.kind==='interactive'&&live?'<h2>TERMINAL</h2><div id="termslot"><div class="dim">loading the terminal…</div></div>':'';
+ return `<div class="g"><div class="c s12"><h2>OPERATOR SESSION</h2>${st}${cn}${term}${esc_}${cm}${wt}${btn}</div></div>`}
+/* The dashboard's sessions, operator sessions among them: an operator session's row has its user and
+   kind as tags and, from /api/opsessions, the state its page shows, with its commits ahead and
+   uncommitted files; its page has its buttons. Closed ones are on the Sessions page (History). */
+function dashSess(){const op=S.sessions.some(x=>x.role==='operator'&&(x.status==='active'||x.status==='done'));const R=op?get('ops','/api/opsessions'):null;const O={};for(const x of (R&&R.sessions)||[])O[x.name]=x;
+ const row=x=>{const o=x.role==='operator'?O[x.name]:null,k=o&&o.kind?o.kind.replace('_','-'):null,u=o?o.user:null;
+  const role=esc(x.role)+(u?` <span class="tag">${esc(u)}</span>`:'')+(k?` <span class="tag">${esc(k)}</span>`:'');
+  const st=o?`<span class="tag ${o.state==='exited'?'high':''}" data-state="${esc(o.state)}">${esc(o.label)}</span>${o.ahead?` <span class="tag" title="commits not on main">↑${esc(o.ahead)}</span>`:''}${o.uncommitted?` <span class="tag high" title="uncommitted files">${esc(o.uncommitted)} uncommitted</span>`:''}`
+   :`<span class="tag ${esc(x.status)}">${x.status==='done'&&x.role!=='curator'?'waiting to be curated':esc(x.status)}</span>`;
+  return `<tr class="r${x.role==='operator'?' op':''}" tabindex="0" data-a="${esc(x.name)}" onclick="go('session',this.dataset.a)"><td>${esc(x.name)}</td><td>${role}</td><td>${st}</td><td>${when(x.started_at)}</td><td class="n">${sDur(x)}</td><td>${x.status!=='active'?'—':x.alive===false?'<span class="tag blocking">gone</span>':x.alive==null?(x.handle?'<span class="tag high">folder missing</span>':'—'):'running'}</td></tr>`};
+ return `<div class="g"><div class="c s12"><h2>SESSIONS</h2>${R&&R.error?`<div class="warn">Operator sessions: ${esc(R.error)}</div>`:''}${S.sessions.length?`<table id="sess"><tr><th>name</th><th>role</th><th>status</th>${thT('started')}<th>duration</th><th>process</th></tr>${S.sessions.map(row).join('')}</table>`:'<div class="dim">No sessions.</div>'}</div></div>`}
+function liveLog(){if(view!=='session'||!S)return;const O=OPS[arg];if(!O||O.alive!==true)return;if($('#alog'))loadLog(arg);const k=LOOP+'|os:'+arg;if(C[k]&&!C[k].busy){C[k].gen=-1;need(k,'/api/opsession?name='+encodeURIComponent(arg))}}
+/* The terminal of an interactive session (spec §4 task B). One TERM at a time, kept across render()s: its box is
+   moved into #termslot after each render. It polls /api/terminal from its offset (250 ms while visible and busy,
+   backing off to 2 s when idle, 5 s when hidden), after replaying the last 1 MB of terminal.log in chunks. With
+   xterm.js (static/vendor/xterm.js, window.Terminal) it is a terminal; without it, read-only plain text. Only the
+   tab holding the server's writer lease types and resizes; the others are read-only, with "take over". */
+const TT=()=>(S&&S.actions.terminal)||{enabled:false,reason:sessSt().reason,xterm:false};
+const TPOLL=65536,TCHUNK=262144;let TERM=null,XLOAD=null,XOK=null;
+/* xterm.js 6 and, when the server reports it, its fit addon (UMD globals Terminal and FitAddon.FitAddon). */
+function xtermLoad(){if(XLOAD)return XLOAD;const js=src=>new Promise(ok=>{const s=document.createElement('script');s.src=src;s.onload=()=>ok(true);s.onerror=()=>ok(false);document.head.appendChild(s)});
+ XLOAD=new Promise(ok=>{const l=document.createElement('link');l.rel='stylesheet';l.href='vendor/xterm.css';document.head.appendChild(l);
+ js('vendor/xterm.js').then(()=>!window.Terminal?ok(false):!TT().fit||window.FitAddon?ok(true):js('vendor/addon-fit.js').then(()=>ok(true)))});return XLOAD}
+function termAttach(n){const slot=$('#termslot');if(TERM&&(TERM.name!==n||TERM.loop!==LOOP))termClose();if(!n||!slot)return;
+ if(!TERM){if(TT().xterm&&!window.Terminal&&XOK===null){xtermLoad().then(ok=>{XOK=ok;if(view==='session'&&arg===n&&!TERM)termAttach(n)});return}TERM=termNew(n)}
+ slot.replaceWith(TERM.box);if(!TERM.started)termStart(TERM);termBar(TERM)}
+/* A tab keeps its writer lease across reloads and revisits (sessionStorage is per tab): a new page
+   instance would otherwise be read-only until its own old lease ran out (LEASE_TTL). */
+const LEASES=(()=>{const m={};try{const ss=window.sessionStorage;for(const k of Object.keys(ss))if(k.startsWith('mtv-lease:')){m[k]=ss.getItem(k);ss.removeItem(k)}}catch(e){}return m})();
+addEventListener('pagehide',()=>{try{for(const k in LEASES)window.sessionStorage.setItem(k,LEASES[k])}catch(e){}});
+addEventListener('pageshow',e=>{if(e.persisted)try{for(const k in LEASES)window.sessionStorage.removeItem(k)}catch(x){}});   /* back from the bfcache */   /* a duplicate made meanwhile gets none */
+const leaseKey=(loop,n)=>'mtv-lease:'+loop+':'+n;
+const leaseToken=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18)))).replace(/\+/g,'-').replace(/\//g,'_');
+function termNew(n){const T={name:n,loop:LOOP,off:0,alive:null,code:null,lease:LEASES[leaseKey(LOOP,n)]||'',writer:false,timer:null,idle:0,q:'',sending:false,closed:false,started:false,
+  dec:new TextDecoder(),pend:'',text:'',size:null};
+ const b=T.box=document.createElement('div');b.id='termbox';
+ b.innerHTML='<div class="tbar"><span id="tstate"></span><span class="sp"></span><button class="b" id="ttake">take over</button><button class="b" id="trestart">restart agent</button></div><div class="term" id="term"></div><div class="dim" id="tnote"></div>';
+ b.querySelector('#ttake').onclick=()=>termLease(T,true);b.querySelector('#trestart').onclick=()=>termRestart(T);return T}
+function termStart(T){T.started=true;const el=T.box.querySelector('#term');
+ if(window.Terminal){T.x=new Terminal({cursorBlink:true,scrollback:5000,fontSize:13,fontFamily:getComputedStyle(document.body).getPropertyValue('--page-mono').trim()||'monospace',theme:termTheme()});
+  T.x.open(el);T.x.onData(d=>termSend(T,unescape(encodeURIComponent(d))));if(T.x.onBinary)T.x.onBinary(d=>termSend(T,d));T.x.onResize(e=>termResize(T,e.cols,e.rows));
+  if(window.FitAddon&&window.FitAddon.FitAddon){T.fit=new window.FitAddon.FitAddon();T.x.loadAddon(T.fit)}
+  T.onwin=()=>{clearTimeout(T.ft);T.ft=setTimeout(()=>termFit(T),150)};addEventListener('resize',T.onwin);requestAnimationFrame(()=>termFit(T));
+  T.lt=setInterval(()=>termLease(T),5000);termLease(T)}
+ else{T.pre=document.createElement('pre');T.pre.className='tplain';T.pre.id='tplain';el.appendChild(T.pre);
+  T.box.querySelector('#tnote').textContent="The terminal emulator (xterm.js) is missing from this mtv's static/vendor/, so the terminal is shown as plain text, read-only. Reinstall mtv to get it back (see the README).";}
+ T.vis=()=>{if(!document.hidden)termKick(T)};document.addEventListener('visibilitychange',T.vis);termReplay(T)}
+function termClose(){const T=TERM;TERM=null;if(!T)return;T.closed=true;clearTimeout(T.timer);clearInterval(T.lt);clearTimeout(T.rt);clearTimeout(T.ft);
+ if(T.onwin)removeEventListener('resize',T.onwin);if(T.vis)document.removeEventListener('visibilitychange',T.vis);if(T.x)T.x.dispose()}
+/* Fit the terminal to its box: the fit addon's fit() where loaded (its resize fires onResize, which sends
+   terminal-resize), else an estimate from the rendered screen's cell size. */
+function termFit(T){if(T.closed||!T.x||!T.box.isConnected)return;if(T.fit){try{T.fit.fit()}catch(e){}return}
+ const sc=T.x.element&&T.x.element.querySelector('.xterm-screen'),el=T.box.querySelector('#term');if(!sc||!sc.offsetWidth||!T.x.cols||!T.x.rows)return;
+ const cw=sc.offsetWidth/T.x.cols,ch=sc.offsetHeight/T.x.rows,cols=Math.max(20,Math.min(1000,Math.floor((el.clientWidth-16)/cw))),rows=Math.max(5,Math.min(1000,Math.floor((el.clientHeight-12)/ch)));
+ if(cols!==T.x.cols||rows!==T.x.rows)T.x.resize(cols,rows)}
+function termBytes(b64){const s=atob(b64||''),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
+function termPlain(T,s){s=T.pend+s;T.pend='';const i=s.lastIndexOf('\x1b');
+ if(i>=0&&s.length-i<64&&!/^\x1b(\[[0-?]*[ -\/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[()#][0-9A-Za-z]|[@-Z\\-_=>])/.test(s.slice(i))){T.pend=s.slice(i);s=s.slice(0,i)}
+ return s.replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g,'').replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g,'').replace(/\x1b[()#][0-9A-Za-z]/g,'').replace(/\x1b[@-Z\\-_=>]/g,'')
+  .replace(/\r+\n/g,'\n').replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')}
+function termData(T,r){const u=termBytes(r.data);T.off=r.offset;const was=[T.alive,T.code];T.alive=r.alive;T.code=r.code;
+ if(u.length){if(T.x)T.x.write(u);else if(T.pre){const end=T.pre.scrollTop+T.pre.clientHeight>=T.pre.scrollHeight-8;T.text=(T.text+termPlain(T,T.dec.decode(u,{stream:true}))).slice(-200000);T.pre.textContent=T.text;if(end)T.pre.scrollTop=1e9}}
+ if(was[0]!==T.alive||was[1]!==T.code){termBar(T);const k=LOOP+'|os:'+T.name;if(C[k]&&!C[k].busy){C[k].gen=-1;need(k,'/api/opsession?name='+encodeURIComponent(T.name))}}
+ return u.length}
+async function termReplay(T){let r;try{r=await api(`/api/terminal?name=${encodeURIComponent(T.name)}&replay=1`)}catch(e){r={error:String(e)}}if(T.closed)return;
+ if(r.error){T.box.querySelector('#tnote').textContent=r.error;T.timer=setTimeout(()=>termReplay(T),2000);return}
+ if(r.start>0)T.box.querySelector('#tnote').textContent=`Replaying the last 1 MB of terminal.log (from byte ${r.start}).`;
+ termNext(T,termData(T,r),TCHUNK)}
+async function termPoll(T){if(T.closed)return;clearTimeout(T.timer);T.timer=null;const n=T.catching?TCHUNK:TPOLL;let got=0;
+ try{const r=await api(`/api/terminal?name=${encodeURIComponent(T.name)}&offset=${T.off}&max_bytes=${n}`);if(T.closed)return;if(!r.error)got=termData(T,r)}catch(e){}
+ if(!T.closed)termNext(T,got,n)}
+function termNext(T,got,n){T.catching=got>=n;if(got)T.idle=0;else T.idle++;
+ const d=T.catching?0:document.hidden?5000:T.alive===false?2000:Math.min(2000,250*Math.pow(2,Math.max(0,Math.floor((T.idle-4)/4))));T.timer=setTimeout(()=>termPoll(T),d)}
+function termKick(T){if(T.closed)return;T.idle=0;if(T.timer){clearTimeout(T.timer);T.timer=setTimeout(()=>termPoll(T),60)}}
+function termSend(T,bytes){if(!T.writer||!bytes)return;T.q+=bytes;termFlush(T)}
+async function termFlush(T){if(T.sending||!T.q||T.closed)return;T.sending=true;const data=btoa(T.q);T.q='';let r;
+ try{r=await api('/api/action/terminal-write',{name:T.name,data,lease:T.lease})}catch(e){r={error:String(e)}}T.sending=false;
+ if(r.writer===false){T.writer=false;termBar(T);toast(r.error)}else if(r.error)toast(r.error);else if(r.code!==0)toast((r.err||'').trim()||'The terminal refused the input.');
+ termKick(T);if(T.q)termFlush(T)}
+function termResize(T,cols,rows){T.size=[cols,rows];if(!T.writer)return;clearTimeout(T.rt);T.rt=setTimeout(async()=>{if(!T.writer||T.closed||T.alive===false)return;
+ const r=await api('/api/action/terminal-resize',{name:T.name,cols:T.size[0],rows:T.size[1],lease:T.lease}).catch(e=>({error:String(e)}));if(r.writer===false){T.writer=false;termBar(T)}},200)}
+const termActive=T=>((OPS[T.name]||{}).status||'active')==='active';
+const termDone=T=>!termActive(T)&&T.code!=null;  /* done, and its agent exited: the terminal is a record (a not-active
+   session's alive may read false while its agent still runs: only the exit code is proof) */
+async function termLease(T,take){if(T.closed||!T.x)return;if(!TT().enabled||termDone(T)){if(T.writer){T.writer=false;termBar(T)}return}
+ if(take&&!confirm(`Take over the terminal of ${T.name}?\n\nThe other tab typing into it becomes read-only.`))return;
+ if(!T.lease){T.lease=leaseToken();LEASES[leaseKey(T.loop,T.name)]=T.lease}   /* known before the reply: a lost reply can't lock this tab out */
+ let r;try{r=await api('/api/action/terminal-lease',{name:T.name,lease:T.lease,take:!!take})}catch(e){r={}}if(T.closed)return;
+ const was=T.writer;T.writer=!!r.lease;if(r.lease){T.lease=r.lease;LEASES[leaseKey(T.loop,T.name)]=r.lease}if(take&&!r.lease&&r.error)toast(r.error);
+ if(T.writer&&!was){termFit(T);termResize(T,T.x.cols,T.x.rows);T.x.focus()}if(was!==T.writer)termBar(T)}
+async function termRestart(T){if(!confirm(`Restart the agent of ${T.name}?\n\nA new agent starts in the same session; its output continues in this terminal.`))return;
+ const r=await act('session-restart',{name:T.name},'agent restarted');if(r.error)return;if(r.code!==0)showOut('output',(r.out||'')+(r.err||''));termKick(T);termLease(T)}
+function termBar(T){if(!T||!T.box)return;const tt=TT(),q=s=>T.box.querySelector(s),exited=T.code!=null||T.alive===false&&termActive(T),done=termDone(T);if(done)T.writer=false;
+ q('#tstate').innerHTML=`<span class="tag ${exited?'high':''}" id="tagent" data-alive="${esc(T.alive)}">${T.code!=null?'agent exited with code '+esc(T.code):T.alive===false&&termActive(T)?'agent not running':T.alive?'agent running':!termActive(T)?'session done':'connecting…'}</span> <span class="dim" id="tmode" data-writer="${T.writer}">${
+  !T.x?'read-only: no terminal emulator':done?'read-only: the session is done':!tt.enabled?'read-only: '+esc(tt.reason):T.writer?'you are typing here':'read-only: another tab is typing'}</span>`;
+ const tk=q('#ttake');tk.style.display=T.x&&tt.enabled&&!done&&!T.writer?'':'none';
+ const rs=q('#trestart');rs.style.display=exited&&termActive(T)?'':'none';rs.disabled=!tt.enabled;rs.title=tt.enabled?'':tt.reason;
+ if(T.x&&T.x.options)T.x.options.disableStdin=!T.writer||done}
 function ec(id){$('#ecmd').textContent=`$ msm issue update ${id} '{"status": "answered", "resolution": "${$('#ans').value.replace(/"/g,'\\"')}"}'`}
 async function answer(id,res){const v=$('#ans').value.trim();if(!v){toast('Write your decision first');return}await act(res?'resolve':'answer',{id,resolution:v},res?'resolved':'answered; the assigner will act on it')}
 function tcard(k,p){const on=document.body.dataset.theme===k?' on':'';return `<button class="tc${on}" onclick="theme('${k}')"><div class="pv" style="background:${p[0]}"><div class="sb" style="background:${p[1]}"><i style="background:${p[3]};width:80%"></i><i style="background:${p[2]};opacity:.35;width:60%"></i><i style="background:${p[2]};opacity:.35;width:70%"></i><i style="background:${p[4]};width:45%"></i></div><div class="mn"><i style="background:${p[2]};width:70%;height:8px"></i><i style="background:${p[2]};opacity:.3;width:90%"></i><i style="background:${p[3]};width:40%;height:12px;margin-top:8px"></i></div></div><div class="nm">${k}<span>${p[3]}</span></div></button>`}
-function theme(k){document.body.dataset.theme=k;LS.set('mtv-theme',k);if(S&&['settings','metrics','cycle'].includes(view))render()}
+function theme(k){document.body.dataset.theme=k;LS.set('mtv-theme',k);if(TERM&&TERM.x)TERM.x.options.theme=termTheme();if(S&&['settings','metrics','cycle'].includes(view))render()}
+/* The terminal in the page's theme: its panel colour, text, accent cursor and selection; on light themes,
+   ANSI colours dark enough to read on a light background (xterm's own suit dark ones). */
+const ANSI_LIGHT={black:'#24292f',red:'#cf222e',green:'#116329',yellow:'#7d4e00',blue:'#0969da',magenta:'#8250df',cyan:'#1b7c83',white:'#57606a',
+ brightBlack:'#424a53',brightRed:'#a40e26',brightGreen:'#1a7f37',brightYellow:'#633c01',brightBlue:'#1158c7',brightMagenta:'#6e40c9',brightCyan:'#136061',brightWhite:'#6e7781'};
+function termTheme(){const k=document.body.dataset.theme,light=!!TH.light[k],p=TH.light[k]||TH.dark[k]||TH.dark.Midnight;
+ return Object.assign({background:p[1],foreground:p[2],cursor:p[3],cursorAccent:p[1],selectionBackground:p[3]+'40'},light?ANSI_LIGHT:{})}
 function autoTheme(){theme(matchMedia('(prefers-color-scheme: dark)').matches?'Midnight':'Ledger')}
-let REF=+(LS.get('mtv-refresh')||10),timer;function setRefresh(v){REF=v;LS.set('mtv-refresh',v);clearInterval(timer);timer=setInterval(()=>{load()},REF*1000)}
+let REF=+(LS.get('mtv-refresh')||10),timer;function setRefresh(v){REF=v;LS.set('mtv-refresh',v);clearInterval(timer);timer=setInterval(()=>{load();liveLog()},REF*1000)}
 function recent(){const lim=Date.now()-3*3600e3;const m={};
  (S.recent_usage||[]).forEach(u=>{const end=ts(u.recorded_at);if(!end||end<lim)return;m[u.session]={n:u.session,role:u.role,s:+end-(u.duration_ms||0),e:+end,active:false}});
- S.sessions.forEach(s=>{const st=+ts(s.created_at),en=s.status==='active'?Date.now():+ts(s.updated_at);if(en<lim)return;m[s.name]={n:s.name,role:s.role,s:m[s.name]?.s||st,e:s.status==='active'?Date.now():(m[s.name]?.e||en),active:s.status==='active'}});
+ S.sessions.forEach(s=>{const st=+ts(s.started_at),en=s.status==='active'?Date.now():+ts(s.ended_at);if(en<lim)return;m[s.name]={n:s.name,role:s.role,s:m[s.name]?.s||st,e:s.status==='active'?Date.now():(m[s.name]?.e||en),active:s.status==='active'}});
  return Object.values(m).sort((a,b)=>a.s-b.s)}
 let ANIM=true;
 function hc(){const cs=getComputedStyle(document.body),c=v=>cs.getPropertyValue(v).trim();return {acc:c('--page-lime'),am:c('--page-amber'),tx:c('--page-bone'),dm:c('--page-dim'),ln:c('--page-line'),l3:c('--page-ink3'),bg:c('--page-ink'),bar:c('--page-bar')||c('--page-line'),mono:c('--page-mono'),sans:c('--page-sans')}}
@@ -411,7 +678,7 @@ function charts(){if(!window.echarts||!$('#chTasks'))return;const M=C[LOOP+'|m:'
  const multiDay=unit==='hour'&&n&&new Date(K[0]*1000).toDateString()!==new Date(K[n-1]*1000).toDateString();
  const cats=K.map((k,i)=>dtx?(unit==='month'?fmtT(k*1000,'mon'):unit==='day'?(d=>d.getDate()+' '+MON[d.getMonth()])(new Date(k*1000)):(d=>multiDay&&(i===0||d.getHours()===0)?d.getDate()+' '+MON[d.getMonth()]:pad(d.getHours())+':00')(new Date(k*1000))):String(k));
  const span=Math.min(n,big?120:n),hStep=span>96?24:span>48?12:6;const hourTicks=multiDay?(i,v)=>/^\d+ \w{3}$/.test(v)||(hStep<24&&new Date(K[i]*1000).getHours()%hStep===0):null;
- const full=i=>dtx?fmtT(K[i]*1000,unit):'Cycle '+K[i];
+ const full=i=>dtx?fmtT(K[i]*1000,unit):'Cycle '+esc(K[i]);
  const zoom=big?[{type:'inside',startValue:n-120,endValue:n-1},{type:'slider',height:14,bottom:0,startValue:n-120,endValue:n-1,borderColor:o.ln,fillerColor:alpha(o.acc,.15),handleSize:'80%',textStyle:{color:o.dm},dataBackground:{lineStyle:{color:o.ln},areaStyle:{color:o.l3}}}]:[];
  const grid=big?{left:8,right:16,top:24,bottom:30,containLabel:true}:undefined;
  const open_=p=>{if(!dtx)go('cycle',''+K[p.dataIndex])};
@@ -437,11 +704,15 @@ function charts(){if(!window.echarts||!$('#chTasks'))return;const M=C[LOOP+'|m:'
    {name:'Running total ($)',type:'line',yAxisIndex:1,data:cum,symbol:'none',lineStyle:{color:o.tx,width:2},itemStyle:{color:o.tx},
     endLabel:{show:true,formatter:p=>'$'+Math.round(p.value)+' total',color:o.tx,fontSize:10,align:'right',verticalAlign:'bottom',offset:[-2,-6]}}]}));
  c.on('click',p=>{if(p.seriesType==='bar')open_(p)});
- const roles=M.roles;if(!roles.length){const el=$('#chRole');if(el)el.innerHTML='<div class="dim" style="padding:20px 0">No usage recorded yet.</div>';return timeChart(o)}const r=ec('chRole');r.setOption(Object.assign(base(o),{grid:{left:8,right:roles.some(x=>x[2])?130:70,top:8,bottom:8,containLabel:true},
-  tooltip:Object.assign(base(o).tooltip,{trigger:'item',formatter:p=>`<b>${roles[p.dataIndex][0]}</b><br/>${money(roles[p.dataIndex][1],roles[p.dataIndex][2])}`}),
-  xAxis:{type:'value',show:false},yAxis:{type:'category',inverse:true,data:roles.map(x=>x[0]),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:o.tx,fontFamily:o.sans,fontSize:12}},
-  series:[{type:'bar',data:roles.map((x,i)=>({value:x[1],itemStyle:{color:i===0?o.acc:o.bar}})),barWidth:'60%',itemStyle:{borderRadius:[0,2,2,0]},
-   label:{show:true,position:'right',formatter:p=>money(roles[p.dataIndex][1],roles[p.dataIndex][2]),color:o.tx,fontFamily:o.mono,fontSize:11}}]}));
+ const roles=M.roles;if(!roles.length){const el=$('#chRole');if(el)el.innerHTML='<div class="dim" style="padding:20px 0">No usage recorded yet.</div>';return timeChart(o)}// Dollars and Kiro credits are never added: a bar per unit a role reports, credits in amber on
+ // an axis of their own, so a loop on kiro-cli (credits only) still has bars.
+ const rUsd=roles.some(x=>x[1]),rCr=roles.some(x=>x[2]);const r=ec('chRole');r.setOption(Object.assign(base(o),{grid:{left:8,right:rCr?130:70,top:8,bottom:8,containLabel:true},
+  tooltip:Object.assign(base(o).tooltip,{trigger:'item',formatter:p=>`<b>${esc(roles[p.dataIndex][0])}</b><br/>${money(roles[p.dataIndex][1],roles[p.dataIndex][2])}`}),
+  xAxis:[{type:'value',show:false},{type:'value',show:false}],yAxis:{type:'category',inverse:true,data:roles.map(x=>x[0]),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:o.tx,fontFamily:o.sans,fontSize:12}},
+  series:[...(rUsd||!rCr?[{name:'$',type:'bar',xAxisIndex:0,data:roles.map((x,i)=>({value:x[1],itemStyle:{color:i===0?o.acc:o.bar}})),barWidth:rCr?'30%':'60%',barGap:'10%',itemStyle:{borderRadius:[0,2,2,0]},
+    label:{show:!rCr,position:'right',formatter:p=>money(roles[p.dataIndex][1],roles[p.dataIndex][2]),color:o.tx,fontFamily:o.mono,fontSize:11}}]:[]),
+   ...(rCr?[{name:'credits',type:'bar',xAxisIndex:1,data:roles.map(x=>({value:x[2],itemStyle:{color:o.am}})),barWidth:rUsd?'30%':'60%',barGap:'10%',itemStyle:{borderRadius:[0,2,2,0]},
+    label:{show:true,position:'right',formatter:p=>money(roles[p.dataIndex][1],roles[p.dataIndex][2]),color:o.tx,fontFamily:o.mono,fontSize:11}}]:[])]}));
  timeChart(o)}
 function laneOf(r){if(r.role!=='worker')return r.role;const m=/worker(\d+)/.exec(r.n||'');return m?'worker '+m[1]:'worker'}
 function lanes(R){const order=['planner','worker','curator','auditor','operator'];const L=[...new Set(R.map(laneOf))];
@@ -451,25 +722,25 @@ function timeChart(o){drawDensity();const T=C[LOOP+'|tl:'+twKey()]&&C[LOOP+'|tl:
  const now=Date.now(),end=tuCur()*1000,lo=tfCur()*1000,hi=end+Math.max(30e3,(end-lo)*.01);
  const data=R.map((r,i)=>({value:[byRole?roles.indexOf(laneOf(r)):i,r.s*1000,Math.max(r.e*1000,r.s*1000+1),i],r,itemStyle:{color:r.active?o.acc:r.role==='worker'?alpha(o.acc,.55):o.bar}}));
  const ch=ec('chTime');ch.setOption(Object.assign(base(o),{grid:{left:8,right:16,top:16,bottom:8,containLabel:true},
-  tooltip:Object.assign(base(o).tooltip,{trigger:'item',formatter(p){const r=p.data.r;return `<b>${esc(r.n)}</b><br/>${r.role}${r.cycle!=null?' · cycle '+r.cycle:''}${r.harness?' · '+esc(r.harness):''}<br/>${fmtT(r.s*1000)} – ${r.active?'now':fmtT(r.e*1000,'hm')} (${Math.max(0,Math.round((r.e-r.s)/60))}m)`}}),
+  tooltip:Object.assign(base(o).tooltip,{trigger:'item',formatter(p){const r=p.data.r;return `<b>${esc(r.n)}</b><br/>${esc(r.role)}${r.cycle!=null?' · cycle '+esc(r.cycle):''}${r.harness?' · '+esc(r.harness):''}<br/>${fmtT(r.s*1000)} – ${r.active?'now':fmtT(r.e*1000,'hm')} (${Math.max(0,Math.round((r.e-r.s)/60))}m)`}}),
   dataZoom:[{type:'inside',xAxisIndex:0,filterMode:'weakFilter',zoomOnMouseWheel:false,moveOnMouseMove:false}],
   xAxis:axisX(o,{type:'time',min:lo,max:hi,splitLine:{show:false},axisLabel:{color:o.dm,fontFamily:o.mono,fontSize:10,hideOverlap:true}}),
   yAxis:{type:'category',inverse:true,data:cats,axisLine:{show:false},axisTick:{show:false},axisLabel:{color:o.tx,fontFamily:byRole?o.sans:o.mono,fontSize:11}},
   series:[{type:'custom',encode:{x:[1,2],y:0},data,clip:true,
    renderItem(params,api){const y=api.value(0),a=api.coord([api.value(1),y]),b=api.coord([api.value(2),y]);const h=api.size([0,1])[1]*(byRole?.7:.6);
     const sh=echarts.graphic.clipRectByRect({x:a[0],y:a[1]-h/2,width:Math.max(2,b[0]-a[0]),height:h},{x:params.coordSys.x,y:params.coordSys.y,width:params.coordSys.width,height:params.coordSys.height});
-    if(!sh)return;const r=data[params.dataIndex].r;const mins=Math.round((r.e-r.s)/60),lab=sh.width>70?{text:`${r.cycle!=null?'c'+r.cycle+' · ':''}${mins}m${r.active?' · active':''}`,fill:'#fff'}:null;
+    if(!sh)return;const r=data[params.dataIndex].r;const mins=Math.round((r.e-r.s)/60),lab=sh.width>70?{text:`${r.cycle!=null?'c'+esc(r.cycle)+' · ':''}${mins}m${r.active?' · active':''}`,fill:'#fff'}:null;
     return {type:'rect',shape:Object.assign(sh,{r:byRole?1:2}),style:Object.assign(api.style(),lab?{text:lab.text,textFill:lab.fill,fontSize:10}:{}),textConfig:lab?{position:'inside'}:undefined}},
    markLine:{silent:true,symbol:'none',lineStyle:{color:o.am,width:1,type:'solid'},label:{formatter:'now',color:o.am,fontSize:10,position:'start',distance:4},data:now<=hi?[{xAxis:now}]:[]}}]}));
  ch.on('click',p=>{if(p.data&&p.data.r)go('session',p.data.r.n)})}
 function cycleChart(id){const c=C[LOOP+'|c:'+id]&&C[LOOP+'|c:'+id].data;if(!window.echarts||!$('#chCyc')||!c)return;const o=hc();const us=[...c.usage].sort((a,b)=>(b.total_cost_usd||0)-(a.total_cost_usd||0)||(b.credits||0)-(a.credits||0));
  const ch=ec('chCyc');ch.setOption(Object.assign(base(o),{grid:{left:8,right:120,top:8,bottom:8,containLabel:true},
-  tooltip:Object.assign(base(o).tooltip,{trigger:'item',formatter(p){const u=us[p.dataIndex];return `<b>${esc(u.session)}</b><br/>${money(u.total_cost_usd,u.credits)} · ${esc(u.harness)}${u.num_turns?' · '+u.num_turns+' turns':''}${u.duration_ms?' · '+Math.round(u.duration_ms/60000)+'m':''}`}}),
+  tooltip:Object.assign(base(o).tooltip,{trigger:'item',formatter(p){const u=us[p.dataIndex];return `<b>${esc(u.session)}</b><br/>${money(u.total_cost_usd,u.credits)} · ${esc(u.harness)}${u.num_turns?' · '+esc(u.num_turns)+' turns':''}${u.duration_ms?' · '+Math.round(u.duration_ms/60000)+'m':''}`}}),
   xAxis:{type:'value',show:false},yAxis:{type:'category',inverse:true,data:us.map(u=>u.session),axisLine:{show:false},axisTick:{show:false},axisLabel:{color:o.tx,fontFamily:o.mono,fontSize:11}},
   series:[{type:'bar',barWidth:'60%',data:us.map((u,i)=>({value:+(u.total_cost_usd||u.credits||0).toFixed(2),itemStyle:{color:u.credits?o.am:i===0?o.acc:o.bar,borderRadius:[0,2,2,0]}})),
    label:{show:true,position:'right',formatter:p=>money(us[p.dataIndex].total_cost_usd,us[p.dataIndex].credits),color:o.tx,fontFamily:o.mono,fontSize:11}}]}));
  ch.on('click',p=>go('session',us[p.dataIndex].session))}
 document.body.dataset.theme=(t=>TH.light[t]||TH.dark[t]?t:'Ledger')(LS.get('mtv-theme'));
-let STATUS_OUT=null;const _r=render;render=function(){_r();if(view==='status'){if(STATUS_OUT==null)refreshStatus();else $('#rep').textContent=STATUS_OUT}};
+const _r=render;render=function(){_r();if(view==='status'&&STATUS_R==null&&!STATUS_BUSY)refreshStatus()};
 load('init');setRefresh(REF);
 </script></body></html>

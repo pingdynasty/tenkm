@@ -1,25 +1,39 @@
 #!/usr/bin/env python3
 """Build the tenkm.org demo: a read-only snapshot of a 10km loop, shown in mtv.
 
-    python3 build.py LOOP_ROOT [--mtv PATH] [--out DIR] [--name NAME]
+    python3 build.py LOOP_ROOT [--mtv PATH] [--out DIR] [--name NAME] [--root-as PATH]
 
-LOOP_ROOT  a live loop or a copy of one (the folder holding .10km/).
---mtv      an mtv checkout to take the page and data layer from (default: the
-           installed mtv package).
+LOOP_ROOT  a loop, or a copy of one (the folder holding .10km/), on a 10km with
+           `10km mcp` (10km 0.2 or later).
+--mtv      an mtv 0.2 checkout to take the page and the MCP client from (default:
+           the installed mtv package).
 --out      the site folder to write demo/ into (default: this script's folder).
 --name     loop name shown in the demo (default: LOOP_ROOT's folder name).
+--root-as  the loop root as the demo shows it (default: ~/... under your home
+           directory, else the folder's name), e.g. for a copy of a loop.
 
-It never writes to the loop. The database is copied with SQLite's backup API,
-so a running loop is captured consistently. The output is static files:
+The snapshot is what mtv's server answers for the loop: build.py runs mtv's own
+App on the loop's own `10km mcp --read-only` (as `mtv --read-only` does), and
+calls each API route the page can ask for. Every "now" is the moment the loop
+stopped (--at to choose another): in mtv, which keeps no clock of its own for
+the API's values, the page's Date is frozen (CLOCK below); in 10km, which has no
+clock setting, the server and the `10km status` it runs start with a
+sitecustomize.py (FREEZE below) on PYTHONPATH that sets time.time(),
+datetime.now() and the like to that moment.
+
+It never writes to the loop: the server is read-only and has no write tools, and
+build.py reads loop.db read-only for the time the loop stopped. The output is
+static files:
 
     demo/index.html     mtv's page, with a shim that answers its API from the snapshot
     demo/snapshot.js    every API response the page can ask for, precomputed
-    demo/vendor/        mtv's bundled chart library and its licence
+    demo/vendor/        mtv's bundled libraries and their licences
 
 snapshot.js is a script, not JSON, so the demo also works opened from disk.
 Standard library only.
 """
 import argparse
+import base64
 import calendar
 import importlib.util
 import json
@@ -30,107 +44,31 @@ import sqlite3
 import sys
 import tempfile
 import time
+from urllib.request import pathname2url
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-LOG_TAIL = 200_000
+DEMO = 'Demo: a read-only snapshot. Actions are off.'
+NOW_ENV = 'TENKM_DEMO_NOW'
 
 
 def load_mtv(repo):
-    """Import mtv (and mtv.data) from a checkout, or the installed package."""
+    """Import mtv 0.2 (its loops and server modules) from a checkout, or the installed package."""
     if repo:
-        pkg = os.path.join(os.path.abspath(repo), 'mtv')
+        pkg = os.path.join(os.path.abspath(os.path.expanduser(repo)), 'mtv')
         spec = importlib.util.spec_from_file_location('mtv', os.path.join(pkg, '__init__.py'),
                                                       submodule_search_locations=[pkg])
         mod = importlib.util.module_from_spec(spec)
         sys.modules['mtv'] = mod
         spec.loader.exec_module(mod)
     import mtv
-    import mtv.data
-    return mtv, mtv.data, os.path.join(os.path.dirname(mtv.__file__), 'static')
-
-
-def copy_db(src, dst):
-    """Consistent copy of a (possibly live, WAL-mode) loop.db."""
     try:
-        s = sqlite3.connect(f'file:{src}?mode=ro', uri=True, timeout=10)
-        d = sqlite3.connect(dst)
-        s.backup(d)
-        s.close()
-    except sqlite3.OperationalError:
-        # Can't open read-only in place (e.g. no write access for the -shm file): copy the files.
-        for ext in ('', '-wal', '-shm'):
-            if os.path.exists(src + ext):
-                shutil.copyfile(src + ext, dst + ext)
-        d = sqlite3.connect(dst)
-    d.execute('pragma journal_mode=delete')
-    d.close()
-
-
-def stage(root, tmp):
-    """Copy what mtv reads into a scratch loop root."""
-    dot, sdot = os.path.join(root, '.10km'), os.path.join(tmp, '.10km')
-    os.makedirs(sdot)
-    copy_db(os.path.join(dot, 'loop.db'), os.path.join(sdot, 'loop.db'))
-    for f in ('usage.jsonl', 'dispatch.json'):
-        if os.path.exists(os.path.join(dot, f)):
-            shutil.copyfile(os.path.join(dot, f), os.path.join(sdot, f))
-    os.makedirs(os.path.join(tmp, 'central', 'loop'))
-    for n in ('GOALS', 'PLAN', 'LEARNINGS'):
-        p = os.path.join(root, 'central', 'loop', n + '.md')
-        if os.path.exists(p):
-            shutil.copyfile(p, os.path.join(tmp, 'central', 'loop', n + '.md'))
-    logs = []
-    for n in sorted(os.listdir(root)):
-        p = os.path.join(root, n, 'agent.log')
-        if os.path.isfile(p):
-            os.makedirs(os.path.join(tmp, n))
-            with open(p, 'rb') as f:
-                f.seek(max(0, os.path.getsize(p) - LOG_TAIL))
-                data = f.read()
-            with open(os.path.join(tmp, n, 'agent.log'), 'wb') as f:
-                f.write(data)
-            logs.append(n)
-    return logs
-
-
-def repos(root):
-    """Branch and commit of each repo in central/, read from .git without running git."""
-    out = []
-    c = os.path.join(root, 'central')
-    for n in sorted(os.listdir(c)) if os.path.isdir(c) else []:
-        g = os.path.join(c, n, '.git')
-        if os.path.isfile(g):                       # worktree: "gitdir: <path>"
-            with open(g) as f:
-                g = f.read().split(':', 1)[1].strip()
-        if not os.path.isdir(g):
-            continue
-        try:
-            with open(os.path.join(g, 'HEAD')) as f:
-                head = f.read().strip()
-        except OSError:
-            continue
-        branch, sha = '', ''
-        if head.startswith('ref: '):
-            ref = head[5:]
-            branch = ref.replace('refs/heads/', '')
-            for base in (g, os.path.join(g, '..', '..')):        # worktree refs live in the main repo
-                p = os.path.join(base, ref)
-                if os.path.exists(p):
-                    with open(p) as f:
-                        sha = f.read().strip()
-                    break
-            else:
-                pr = os.path.join(g, 'packed-refs')
-                if os.path.exists(pr):
-                    with open(pr) as f:
-                        for line in f:
-                            if line.strip().endswith(' ' + ref):
-                                sha = line.split()[0]
-        else:
-            sha = head
-        out.append({'name': n, 'branch': branch, 'commit': sha[:7], 'when': None, 'message': '',
-                    'dirty': 0, 'ahead': 0, 'behind': 0})
-    return out
+        import mtv.loops
+        import mtv.server
+    except ImportError as e:
+        sys.exit(f"build: mtv {getattr(mtv, '__version__', '?')} has no MCP client ({e}): build.py needs mtv 0.2")
+    if not hasattr(mtv.server, 'App'):
+        sys.exit(f'build: mtv {mtv.__version__} has no server.App: build.py needs mtv 0.2')
+    return mtv, os.path.join(os.path.dirname(mtv.__file__), 'static')
 
 
 def iso(t):
@@ -144,67 +82,195 @@ def epoch(s):
         return None
 
 
-def stopped_at(L):
-    """When the loop last did anything: the latest timestamp in loop.db and usage.jsonl."""
+def stopped_at(root):
+    """When the loop last did anything: the latest timestamp in loop.db (read-only) and usage.jsonl."""
+    db = os.path.join(root, '.10km', 'loop.db')
     q = ["select updated_at t from loop", "select max(planned_at) t from cycles", "select max(curated_at) t from cycles",
          "select max(coalesce(curated_at, done_at, started_at, created_at)) t from tasks",
          "select max(coalesce(resolved_at, answered_at, created_at)) t from issues",
-         "select max(created_at) t from audits", "select max(updated_at) t from sessions"]
-    ts = [epoch((L.q1(s) or {}).get('t')) for s in q]
-    ts += [r['t'] for r in L.usage.rows if r.get('t')]
+         "select max(created_at) t from audits", "select max(coalesce(ended_at, started_at)) t from sessions"]
+    ts = []
+    con = sqlite3.connect(f'file:{pathname2url(db)}?mode=ro', uri=True, timeout=10)
+    try:
+        for s in q:
+            try:
+                ts.append(epoch((con.execute(s).fetchone() or [None])[0]))
+            except sqlite3.Error:
+                pass
+    finally:
+        con.close()
+    try:
+        with open(os.path.join(root, '.10km', 'usage.jsonl'), encoding='utf-8') as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict):
+                    ts.append(epoch(r.get('recorded_at')))
+    except OSError:
+        pass
     ts = [t for t in ts if t]
     return max(ts) if ts else time.time()
 
 
-def snapshot(data, tmp, root, name, logs, version, at=None):
-    L = data.Loop(tmp, name, name)
-    L.repos = lambda max_age=30: repos(root)
-    L.usage.refresh()
-    at = at or stopped_at(L)
-    # The demo's clock is the moment the loop stopped, not the build time: freeze mtv's "now" there too.
-    real_time = data.time.time
-    data.time.time = lambda: at
+# 10km reads the clock with time.time() and datetime.now() and has no setting for it; this
+# sitecustomize.py, on PYTHONPATH, stops the clock in the loop's `10km mcp` and in the
+# `10km status --json` it runs (status.get) before 10km is imported. time.monotonic, which
+# 10km's time-outs and waits use, keeps running. It then runs the sitecustomize it shadows
+# (e.g. Homebrew Python's).
+FREEZE = r"""# Written by tenkm.org's build.py: the clock stands still at $TENKM_DEMO_NOW (epoch seconds).
+import os
+import sys
+
+
+def _freeze(T):
+    import datetime as dt
+    import time
+    lt, gm, strf, ct, asc = time.localtime, time.gmtime, time.strftime, time.ctime, time.asctime
+    time.time = lambda: T
+    time.time_ns = lambda: int(T * 1e9)
+    time.localtime = lambda s=None: lt(T if s is None else s)
+    time.gmtime = lambda s=None: gm(T if s is None else s)
+    time.strftime = lambda f, t=None: strf(f, lt(T) if t is None else t)
+    time.ctime = lambda s=None: ct(T if s is None else s)
+    time.asctime = lambda t=None: asc(lt(T) if t is None else t)
+
+    class datetime(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls.fromtimestamp(T, tz)
+
+        @classmethod
+        def utcnow(cls):
+            return cls.fromtimestamp(T, dt.timezone.utc).replace(tzinfo=None)
+
+        @classmethod
+        def today(cls):
+            return cls.fromtimestamp(T)
+
+    class date(dt.date):
+        @classmethod
+        def today(cls):
+            return cls.fromtimestamp(T)
+
+    for c in (datetime, date):
+        c.__module__ = 'datetime'
+    dt.datetime, dt.date = datetime, date
+
+
+if os.environ.get('TENKM_DEMO_NOW'):
+    _freeze(float(os.environ['TENKM_DEMO_NOW']))
+
+_here = os.path.dirname(os.path.abspath(__file__))
+for _p in sys.path:
+    _f = os.path.join(os.path.abspath(_p or '.'), 'sitecustomize.py')
+    if os.path.dirname(_f) != _here and os.path.isfile(_f):
+        import importlib.util
+        _s = importlib.util.spec_from_file_location('_sitecustomize_shadowed', _f)
+        _m = importlib.util.module_from_spec(_s)
+        _s.loader.exec_module(_m)
+        break
+"""
+
+
+def snapshot(mtv, root, name, at, tmp):
+    """Every API response the page can ask for, from mtv's App on the loop's `10km mcp --read-only`,
+    with 10km's clock stopped at `at`."""
+    clock = os.path.join(tmp, 'clock')
+    os.makedirs(clock)
+    with open(os.path.join(clock, 'sitecustomize.py'), 'w', encoding='utf-8') as f:
+        f.write(FREEZE)
+    # mtv's server environment (no LOOP_ROOT, MSM_DB, LOOP_SESSION ... of this shell), plus the clock.
+    env = mtv.loops.server_env(root)
+    env.update({'PYTHONPATH': clock, NOW_ENV: repr(float(at))})
+    env.pop('PYTHONSAFEPATH', None)
+    loop = mtv.loops.Loop(name, name, root, read_only=True, env=env)
+    app = mtv.server.App({'state_dir': os.path.join(tmp, 'state'), 'read_only': True}, [loop])
     try:
-        return _snapshot(L, logs, version, at)
+        return _snapshot(mtv, app, loop, at)
     finally:
-        data.time.time = real_time
+        app.close()
 
 
-def _snapshot(L, logs, version, at):
-    live = L.live()
-    for s in live['sessions']:          # process checks mean nothing in a snapshot
-        if s['status'] == 'active':
+def _snapshot(mtv, app, loop, at):
+    NotFound = mtv.server.NotFound
+
+    def get(path, **a):
+        return app.route(loop, path, {k: str(v) for k, v in a.items()})
+
+    def every(path):
+        """All rows of a paged list (pages of the most the route gives)."""
+        rows = []
+        while True:
+            p = get(path, offset=len(rows), limit=mtv.server.PAGE_MAX)
+            rows += p['rows']
+            if not p['rows'] or len(rows) >= p['total']:
+                return dict(p, offset=0, rows=rows)
+
+    status = app.status(loop)                   # first: it gives loop.version() its commit
+    st = status.get('status')
+    if not st:
+        sys.exit(f"build: the loop's 10km gives no status.get ({status.get('err') or status.get('note')}): "
+                 'it needs 10km 0.2 or later')
+    if epoch(st.get('generated_at')) != int(at):
+        sys.exit(f"build: the loop's 10km didn't stop its clock (status.get generated_at "
+                 f"{st.get('generated_at')}, not {iso(at)}); see FREEZE in build.py")
+    live = json.loads(app.live(loop)[0])
+    for s in live['sessions']:                  # process checks mean nothing in a snapshot
+        if s.get('status') == 'active':
             s['alive'] = True
-    d = live.get('dispatch') or {}
-    for k in ('started_at', 'finished_at'):     # a dispatcher record newer than the snapshot (e.g. a trimmed copy)
-        if epoch(d.get(k)) and epoch(d[k]) > at:
-            d[k] = iso(at)
-    live['actions'] = {'enabled': False, 'reason': 'Demo: a read-only snapshot. Actions are off.'}
-    live['loops'] = [{'id': live['id'], 'name': live['name']}]
-    live['version'] = version
-    names = {r['session'] for r in L.usage.rows if r['session']} | {r['name'] for r in L.q('select name from sessions')}
-    api = {
-        'snapshot_at': at, 'mtv': version, 'live': live, 'docs': L.docs(), 'audits': L.audits_list(),
-        'metrics': {b: L.metrics({'by': b}) for b in ('cycle', 'hour', 'day', 'month')},
-        'timeline': L.timeline({}),
-        'cycles': L.cycles_page({'limit': '100000'}),
-        'issues': L.issues_page({'limit': '100000', 'type': 'all', 'status': 'all'}),
-        'cycle': {str(r['id']): L.cycle(r['id']) for r in L.q('select id from cycles')},
-        'task': {r['id']: L.task(r['id']) for r in L.q('select id from tasks')},
-        'issue': {r['id']: L.issue(r['id']) for r in L.q('select id from issues')},
-        'audit': {str(r['id']): L.audit(r['id']) for r in L.q('select id from audits')},
-        'session': {n: L.session(n) for n in names},
-        'log': {n: L.agent_log(n) for n in logs},
-        'status': {'code': 0, 'out': "(snapshot) 10km status isn't available in the demo.", 'err': ''},
+    # A dispatcher record newer than the snapshot (a run-loop still passing over a stopped loop).
+    passes = [live.get('dispatch') or {}, (st.get('dispatcher') or {}).get('last_pass') or {}]
+    for d in passes:
+        for k in ('started_at', 'finished_at'):
+            if epoch(d.get(k)) and epoch(d[k]) > at:
+                d[k] = iso(at)
+    off = {'enabled': False, 'reason': DEMO}
+    acts = live['actions']
+    acts.update(off)
+    acts['sessions'] = dict(off)
+    acts['terminal'] = dict(acts.get('terminal') or {}, **off)
+
+    cycles, issues, sessions = every('cycles'), every('issues'), every('sessions')
+    audits = get('audits')
+    cycle = {str(r['id']): get('cycle', id=r['id']) for r in cycles['rows']}
+    issue = {r['id']: get('issue', id=r['id']) for r in issues['rows']}
+    audit = {str(r['id']): get('audit', id=r['id']) for r in audits}
+    task_ids = [t['id'] for c in cycle.values() for t in c.get('tasks') or []]
+    task = {i: get('task', id=i) for i in task_ids}
+    names = {r['name'] for r in sessions['rows']} | {s['name'] for s in live['sessions']}
+    names |= {u.get('session') for c in cycle.values() for u in c.get('usage') or []}
+    names |= {c.get(k) for c in cycle.values() for k in ('planner_session', 'curator_session')}
+    names |= {t.get('session') for t in task.values()} | {i.get('assigner_session') for i in issue.values()}
+    session, log, opsession = {}, {}, {}
+    for n in sorted(x for x in names if isinstance(x, str) and mtv.server.SESSION_NAME.fullmatch(x)):
+        try:
+            session[n] = get('session', name=n)
+        except NotFound:
+            continue
+        lg = get('log', session=n)
+        if lg.get('exists'):
+            log[n] = lg
+        s = session[n].get('session') or {}
+        if s.get('role') == 'operator' or mtv.server.op_user(n):
+            opsession[n] = app.op_session(loop, n)
+    return {
+        'snapshot_at': at, 'mtv': mtv.__version__, 'live': live,
+        'loops': {'version': mtv.__version__, 'loops': app.summary(), 'actions': acts},
+        'status': status, 'docs': get('docs'), 'audits': audits,
+        'metrics': {b: get('metrics', by=b) for b in mtv.server.BUCKETS},
+        'timeline': get('timeline'),
+        'cycles': cycles, 'issues': issues, 'sessions': sessions,
+        'cycle': cycle, 'task': task, 'issue': issue, 'audit': audit,
+        'session': session, 'log': log, 'opsession': opsession, 'opsessions': app.op_sessions(loop),
     }
-    return api
 
 
-def scrub(text, root, tmp):
-    """Hide local paths: the loop root becomes ~/..., the home directory ~."""
+def scrub(text, root, shown):
+    """Hide local paths: the loop root becomes `shown`, the home directory ~."""
     home = os.path.expanduser('~')
-    shown = '~/' + os.path.relpath(root, home) if root.startswith(home + os.sep) else os.path.basename(root)
-    for p, r in ((os.path.realpath(tmp), shown), (tmp, shown), (os.path.realpath(root), shown), (root, shown), (home, '~')):
+    for p, r in ((os.path.realpath(root), shown), (root, shown), (os.path.realpath(home), '~'), (home, '~')):
         text = text.replace(json.dumps(p)[1:-1], r)
     return text
 
@@ -224,26 +290,33 @@ SHIM = r"""<script src="snapshot.js"></script>
 <script>
 /* Demo: answers mtv's API from window.__MTV_SNAPSHOT. Read-only. */
 (()=>{const real=window.fetch.bind(window);
- const J=(o,st)=>new Response(JSON.stringify(o),{status:st||(o==null?404:200),headers:{'Content-Type':'application/json',ETag:'"snap"'}});
- const page=(R,q)=>{const off=+q.get('offset')||0,lim=+q.get('limit')||50;return {total:R.length,offset:off,rows:R.slice(off,off+lim)}};
+ const J=(o,st)=>new Response(JSON.stringify(o),{status:st||200,headers:{'Content-Type':'application/json',ETag:'"snap"'}});
+ const NF=()=>J({error:'not found'},404),OFF=()=>J({error:'Not in the demo: a read-only snapshot.'},404);
+ const page=(R,q,x)=>{const off=+q.get('offset')||0,lim=Math.min(500,+q.get('limit')||50);return Object.assign({total:R.length,offset:off,rows:R.slice(off,off+lim)},x||{})};
+ const has=(s,v)=>(v||'').toLowerCase().includes(s);
+ const sum=(R,k,d)=>{const v=R.map(r=>r[k]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)*10**d)/10**d:null};
  window.fetch=async(u,o)=>{const url=new URL(u,location.href);if(!url.pathname.includes('/api/'))return real(u,o);const S=window.__MTV_SNAPSHOT;
   if(!S)return J({error:'Demo snapshot (snapshot.js) not loaded.'},500);
   const parts=url.pathname.split('/api/').pop().split('/'),q=url.searchParams;
   if(o&&o.method==='POST')return J({error:'This is a read-only demo: actions are off.'},403);
-  if(parts[0]==='loops')return J({version:S.mtv,loops:[{id:S.live.id,name:S.live.name,escalations:S.live.escalations.filter(x=>x.assignee_role==='operator').length}],actions:S.live.actions});
-  const k=parts[1];
-  if(k==='live'){if(o&&o.headers&&o.headers['If-None-Match']==='"snap"')return new Response(null,{status:304,headers:{ETag:'"snap"'}});return J(S.live)}
+  if(parts[0]==='loops')return J(S.loops);
+  const k=parts[1],id=q.get('id'),s=(q.get('q')||'').toLowerCase();
+  if(k==='live'){const h=o&&o.headers;if(h&&(h['If-None-Match']||(h.get&&h.get('If-None-Match')))==='"snap"')return new Response(null,{status:304,headers:{ETag:'"snap"'}});return J(S.live)}
   if(k==='metrics')return J(S.metrics[q.get('by')]||S.metrics.cycle);
-  if(k==='timeline'){const fr=+q.get('from')||0,to=+q.get('to')||1e12,t=Object.assign({},S.timeline);t.rows=S.timeline.rows.filter(r=>r.e>=fr&&r.s<=to);t.total=t.rows.length;return J(t)}
-  if(k==='cycles'){const s=(q.get('q')||'').toLowerCase();return J(page(S.cycles.rows.filter(c=>!s||(c.headline||'').toLowerCase().includes(s)),q))}
-  if(k==='issues'){const s=(q.get('q')||'').toLowerCase(),ty=q.get('type'),st=q.get('status'),to=q.get('assignee_role'),fr=q.get('assigner_role');
-   return J(page(S.issues.rows.filter(i=>(!ty||ty==='all'||i.type===ty)&&(!st||st==='all'||i.status===st)&&(!to||i.assignee_role===to)&&(!fr||i.assigner_role===fr)&&(!s||(i.title||'').toLowerCase().includes(s)||((S.issue[i.id]||{}).description||'').toLowerCase().includes(s))),q))}
-  if(k==='audits'||k==='docs')return J(S[k]);
-  if(k==='cycle'||k==='audit'||k==='task'||k==='issue')return J(S[k][q.get('id')]||null);
-  if(k==='session')return J(S.session[q.get('name')]||null);
+  if(k==='timeline'){const fr=+q.get('from')||0,to=+q.get('to')||1e12,t=Object.assign({},S.timeline);t.rows=S.timeline.rows.filter(r=>r.e>=fr&&r.s<=to);t.total=t.rows.length;t.from=fr;if(q.get('to'))t.to=to;return J(t)}
+  if(k==='cycles')return J(page(S.cycles.rows.filter(c=>!s||has(s,c.headline)||has(s,(S.cycle[c.id]||{}).report)),q));
+  if(k==='issues'){const ok=(f,v)=>!q.get(f)||q.get(f)==='all'||v===q.get(f);
+   return J(page(S.issues.rows.filter(i=>ok('type',i.type)&&ok('status',i.status)&&ok('severity',i.severity)&&ok('assignee_role',i.assignee_role)&&ok('assigner_role',i.assigner_role)&&(!s||has(s,i.title)||has(s,(S.issue[i.id]||{}).description)||has(s,(S.issue[i.id]||{}).resolution))),q))}
+  if(k==='sessions'){const ok=(f,v)=>!q.get(f)||q.get(f)==='all'||v===q.get(f),cl=q.get('closed'),cy=q.get('cycle');
+   const R=S.sessions.rows.filter(r=>ok('role',r.role)&&ok('status',r.status)&&(cl!=='true'&&cl!=='false'||r.closed===(cl==='true'))&&(cy==null||cy===''||r.cycle===+cy)&&(!s||has(s,r.name)));
+   return J(page(R,q,{totals:{cost_usd:sum(R,'cost_usd',4),credits:sum(R,'credits',2)}}))}
+  if(k==='audits'||k==='docs'||k==='status'||k==='opsessions')return J(S[k]);
+  if(k==='cycle'||k==='audit'||k==='task'||k==='issue')return S[k][id]?J(S[k][id]):NF();
+  if(k==='session')return S.session[q.get('name')]?J(S.session[q.get('name')]):NF();
+  if(k==='opsession')return S.opsession[q.get('name')]?J(S.opsession[q.get('name')]):NF();
   if(k==='log')return J(S.log[q.get('session')]||{exists:false,events:[]});
-  if(k==='status')return J(S.status);
-  return J(null)}})();
+  if(k==='worktrees'||k==='terminal')return OFF();
+  return NF()}})();
 </script>
 """
 
@@ -270,6 +343,15 @@ def page(static):
         sys.exit("build: mtv's index.html doesn't have the expected script tag, <title> or <body>; update build.py")
     # snapshot.js (in SHIM) must load before CLOCK, which reads the snapshot time.
     h = h.replace(tag, '<script src="vendor/echarts.min.js"></script>\n' + SHIM + CLOCK, 1)
+    # The icon inline: the page draws it on a canvas to badge it, and from disk (file://) a
+    # canvas with a file's image on it can't be read back. Its other files (xterm.js) beside it.
+    icon = os.path.join(static, 'favicon.svg')
+    if os.path.exists(icon):
+        with open(icon, 'rb') as f:
+            h = h.replace('/static/favicon.svg', 'data:image/svg+xml;base64,' + base64.b64encode(f.read()).decode())
+    h = h.replace("'/static/", "'").replace('"/static/', '"')
+    if '/static/' in h:
+        sys.exit("build: mtv's index.html names /static/ in a way build.py doesn't rewrite; update build.py")
     h = re.sub(r'<title>[^<]*</title>', '<title>mtv demo · tenkm.org</title>\n<meta name="description" content="A read-only snapshot of a 10km agent loop in mtv, the monkey televisor.">', h, count=1)
     h = h.replace('<body>', '<body>' + BANNER, 1)
     return h
@@ -278,24 +360,32 @@ def page(static):
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Build the tenkm.org demo from a 10km loop.')
     ap.add_argument('root', metavar='LOOP_ROOT')
-    ap.add_argument('--mtv', help='mtv checkout (default: installed mtv)')
+    ap.add_argument('--mtv', help='mtv 0.2 checkout (default: installed mtv)')
     ap.add_argument('--out', default=HERE, help='site folder (default: this folder)')
     ap.add_argument('--name', help='loop name shown in the demo')
+    ap.add_argument('--root-as', help='the loop root as the demo shows it (default: ~/... or its folder name)')
     ap.add_argument('--at', help='freeze the demo clock at this UTC time, e.g. 2026-11-20T09:24:37Z (default: the loop\'s last activity)')
     ap.add_argument('--force', action='store_true', help='write even if the secrets check finds something')
     ns = ap.parse_args(argv)
     root = os.path.abspath(os.path.expanduser(ns.root))
     if not os.path.exists(os.path.join(root, '.10km', 'loop.db')):
         sys.exit(f'build: no loop database at {root}/.10km/loop.db')
+    if not os.path.exists(os.path.join(root, 'central', 'loop', 'bin', '10km')):
+        sys.exit(f'build: no 10km at {root}/central/loop/bin/10km')
+    at = epoch(ns.at) if ns.at else None
+    if ns.at and at is None:
+        sys.exit(f'build: --at {ns.at!r} is not a UTC time like 2026-11-20T09:24:37Z')
     name = ns.name or os.path.basename(root)
-    mtv, data, static = load_mtv(ns.mtv)
+    home = os.path.expanduser('~')
+    shown = ns.root_as or ('~/' + os.path.relpath(root, home) if root.startswith(home + os.sep) else os.path.basename(root))
+    mtv, static = load_mtv(ns.mtv)
+    at = at or stopped_at(root)
     tmp = tempfile.mkdtemp(prefix='tenkm-demo-')
     try:
-        logs = stage(root, tmp)
-        api = snapshot(data, tmp, root, name, logs, mtv.__version__, epoch(ns.at) if ns.at else None)
+        api = snapshot(mtv, root, name, at, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    text = scrub(json.dumps(api, default=str, separators=(',', ':')), root, tmp)
+    text = scrub(json.dumps(api, default=str, separators=(',', ':')), root, shown)
     found = check(text)
     if found:
         print('build: the snapshot contains things that look private:')
@@ -315,8 +405,10 @@ def main(argv=None):
     if os.path.exists(old):
         os.remove(old)
     c = api['live']['counts']
+    tk = api['live'].get('tenkm') or {}
     print(f'build: {name}: {c["cycles"]} cycles, {c["tasks"]} tasks, {c["issues"]} issues, '
-          f'{c["usage_sessions"]} sessions; clock frozen at {iso(api["snapshot_at"])}; {len(text) / 1e6:.1f} MB; mtv {mtv.__version__}')
+          f'{c["usage_sessions"]} sessions; clock frozen at {iso(api["snapshot_at"])}; {len(text) / 1e6:.1f} MB; '
+          f'mtv {mtv.__version__}, 10km {tk.get("version")}')
     print(f'build: wrote {demo}/ (open demo/index.html, or serve {os.path.abspath(ns.out)})')
 
 
