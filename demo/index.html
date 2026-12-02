@@ -30,8 +30,11 @@
   if(k==='cycle'||k==='audit'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
   if(k==='session'||k==='opsession'){const r=own(S[k],q.get('name'));return r?J(r):NF()}
   if(k==='log')return J(own(S.log,q.get('session'))||{exists:false,events:[]});
-  /* A terminal with nothing in it, its agent gone: the page shows it empty, without an error. */
-  if(k==='terminal')return J({data:'',offset:+q.get('offset')||0,start:0,alive:false,code:null});
+  /* A recorded terminal.log (the demo operator session's), read as sessions.terminal_read reads it;
+     any other terminal is empty, its agent gone, so the page shows it without an error. */
+  if(k==='terminal'){const T=own(S.terminal||{},q.get('name'));if(!T)return J({data:'',offset:+q.get('offset')||0,start:0,alive:false,code:null});
+   const all=atob(T.data),off=q.get('replay')?0:Math.max(0,+q.get('offset')||0),n=q.get('replay')?262144:Math.min(1048576,Math.max(1,+q.get('max_bytes')||65536)),d=all.slice(off,off+n);
+   return J({data:btoa(d),offset:off+d.length,start:0,alive:T.alive,code:T.code})}
   if(k==='worktrees')return OFF();
   return NF()}})();
 </script>

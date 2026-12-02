@@ -277,6 +277,107 @@ def _snapshot(mtv, app, loop, at):
         'session': session, 'log': log, 'opsession': opsession, 'opsessions': app.op_sessions(loop),
     }
 
+# ---------------------------------------------------------------- demo addition (not loop data)
+# DEMO ADDITION: an interactive operator session that never ran in the loop, added to the
+# snapshot to show mtv's operator terminal. Operator `alice` opened it a little before the
+# loop's stop time and typed an answer to an open operator escalation (DEMO_ESCALATION) that
+# its agent hasn't acted on yet, so the escalation stays open. Every record the page reads
+# for it is made here, in the shapes 10km 0.2 and mtv 0.2 give: the session row (loop.live,
+# sessions.search, sessions.get), its operator-session page and dashboard row (mtv's
+# /api/opsession, /api/opsessions), its worktrees, its timeline span, status.get's active
+# session and its terminal.log (replayed through the shim). --no-demo-session leaves it out.
+DEMO_USER = 'alice'
+DEMO_SESSION = 'operator-alice-7q2mfk4d'
+DEMO_ESCALATION = 'ESC11:'          # the open operator escalation it answers, by title prefix
+DEMO_STARTED = 11 * 60              # seconds before the stop time it started
+DEMO_TYPED = 'Encoders look good, close ESC11.'
+
+
+def demo_terminal(name, shown, esc):
+    """The session's terminal.log: Claude Code in a pty, as mtv's terminal replays it."""
+    wd = f'{shown}/{name}/loop'
+    B, D, G, M, R = '\x1b[1m', '\x1b[2m', '\x1b[32m', '\x1b[35m', '\x1b[0m'
+    box = 60
+    lines = [
+        f'{M}╭{"─" * box}╮{R}',
+        f'{M}│{R} {M}✻{R} {B}Welcome to Claude Code!{R}{" " * (box - 26)}{M}│{R}',
+        f'{M}│{R}{" " * box}{M}│{R}',
+        f'{M}│{R}   {D}cwd: {wd[:box - 9]}{R}{" " * max(0, box - 8 - len(wd[:box - 9]))}{M}│{R}',
+        f'{M}╰{"─" * box}╯{R}',
+        '',
+        f"{D}>{R} You are the operator's agent in the 10km operator session {name}, in its loop "
+        f'worktree {wd}. Read prompts/session.md there and follow it.',
+        '',
+        f'{G}●{R} {B}Read{R}(prompts/session.md)',
+        f'  {D}⎿  Read 64 lines{R}',
+        f'{G}●{R} {B}Bash{R}(msm session get {name})',
+        f'  {D}⎿  {{"name": "{name}", "role": "operator", "status": "active", ...}}{R}',
+        f'{G}●{R} {B}Bash{R}(msm issue list \'{{"status": "open", "assignee_role": "operator"}}\')',
+        f'  {D}⎿  {len(esc)} issues{R}',
+        '',
+        f'{G}●{R} Session {name} is ready. The loop is stopped (done), and {len(esc)} escalations wait for you:',
+    ]
+    for e in esc:
+        lines.append(f'  - {e["title"]} ({e["severity"]})')
+    lines += ['', '  What would you like to do?', '', f'{D}>{R} {DEMO_TYPED}', '',
+              f'{M}✻{R} Reading {DEMO_ESCALATION.rstrip(":")}… {D}(esc to interrupt){R}', '']
+    return '\r\n'.join(lines).encode()
+
+
+def add_demo_session(api, at, shown):
+    """DEMO ADDITION (see above): add the session to the snapshot; False when the loop has no
+    open operator escalation titled DEMO_ESCALATION, or already has a session of that name."""
+    live, n = api['live'], DEMO_SESSION
+    esc = [e for e in live['escalations'] if e.get('assignee_role') == 'operator' and e.get('status') == 'open']
+    target = [e for e in esc if (e.get('title') or '').startswith(DEMO_ESCALATION)]
+    if not target or n in api['session']:
+        return False
+    start = int(at) - DEMO_STARTED
+    if epoch(target[0].get('created_at')) and epoch(target[0]['created_at']) >= start:
+        return False                    # it must answer an escalation raised before it started
+    pid = 73388
+    handle = f'process:{pid}:{time.strftime("%a %b %d %H:%M:%S %Y", time.gmtime(start + 1))}'
+    row = {'name': n, 'role': 'operator', 'cycle': None, 'status': 'active', 'handle': handle,
+           'working_directory': f'{shown}/{n}', 'kind': 'interactive', 'started_at': iso(start),
+           'ended_at': None, 'closed': False, 'cost_usd': None, 'credits': None, 'alive': True}
+    live['sessions'].append(dict(row))
+    live['sessions'].sort(key=lambda s: s.get('started_at') or '')
+    live['counts']['sessions'] += 1
+    srch = api['sessions']
+    srch['rows'].append(dict(row, usage={'runs': 0, 'duration_ms': None, 'num_turns': None,
+                                         'input_tokens': None, 'output_tokens': None}))
+    srch['rows'].sort(key=lambda s: (s.get('started_at') or '', s['name']), reverse=True)
+    srch['total'] += 1
+    api['session'][n] = {'session': dict(row), 'usage': [], 'task': None, 'name': n,
+                         'kind': 'interactive', 'exit_code': None, 'cancelled': False}
+    repos = [{'repo': r['name'], 'path': f'{shown}/{n}/{r["name"]}', 'branch': n, 'head': r['commit'],
+              'main_branch': r['branch'], 'main_commit': r['commit'], 'commits': [], 'ahead': 0,
+              'commits_truncated': False, 'behind': 0, 'files': [], 'files_total': 0, 'files_truncated': False,
+              'diffstat': {'files': 0, 'insertions': 0, 'deletions': 0, 'truncated': False, 'rows': []}}
+             for r in live.get('repos') or []]
+    op = {'name': n, 'user': DEMO_USER, 'role': 'operator', 'kind': 'interactive', 'state': 'running',
+          'label': 'running', 'exit_code': None, 'alive': True, 'status': 'active', 'closed': False,
+          'started_at': iso(start), 'ended_at': None, 'commits': [], 'cancelled': False, 'cancelled_at': None,
+          'branches': [], 'escalations': [],
+          'worktrees': {'name': n, 'working_directory': f'{shown}/{n}', 'repos': repos}, 'worktrees_error': None}
+    api['opsession'][n] = op
+    api['opsessions']['sessions'].append({k: op[k] for k in ('name', 'user', 'kind', 'state', 'label', 'exit_code',
+                                                             'status', 'started_at', 'ended_at')}
+                                         | {'ahead': 0, 'uncommitted': 0, 'worktrees_error': None})
+    tl = api['timeline']
+    tl['rows'].append({'n': n, 'role': 'operator', 'cycle': None, 's': float(start), 'e': float(at),
+                       'active': True, 'harness': None})
+    tl['rows'].sort(key=lambda r: r['s'])
+    tl['total'] += 1
+    st = (api['status'].get('status') or {}).get('sessions')
+    if isinstance(st, dict):
+        st.setdefault('active', []).append({'name': n, 'role': 'operator', 'cycle': None, 'started_at': iso(start),
+                                            'running_secs': int(at) - start, 'timeout_secs': None,
+                                            'handle': handle, 'pid': pid})
+    data = demo_terminal(n, shown, esc)
+    api['terminal'] = {n: {'data': base64.b64encode(data).decode('ascii'), 'alive': True, 'code': None}}
+    return True
+
 
 def scrub(text, root, shown):
     """Hide local paths: the loop root becomes `shown`, the home directory ~."""
@@ -325,8 +426,11 @@ SHIM = r"""<script src="snapshot.js"></script>
   if(k==='cycle'||k==='audit'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
   if(k==='session'||k==='opsession'){const r=own(S[k],q.get('name'));return r?J(r):NF()}
   if(k==='log')return J(own(S.log,q.get('session'))||{exists:false,events:[]});
-  /* A terminal with nothing in it, its agent gone: the page shows it empty, without an error. */
-  if(k==='terminal')return J({data:'',offset:+q.get('offset')||0,start:0,alive:false,code:null});
+  /* A recorded terminal.log (the demo operator session's), read as sessions.terminal_read reads it;
+     any other terminal is empty, its agent gone, so the page shows it without an error. */
+  if(k==='terminal'){const T=own(S.terminal||{},q.get('name'));if(!T)return J({data:'',offset:+q.get('offset')||0,start:0,alive:false,code:null});
+   const all=atob(T.data),off=q.get('replay')?0:Math.max(0,+q.get('offset')||0),n=q.get('replay')?262144:Math.min(1048576,Math.max(1,+q.get('max_bytes')||65536)),d=all.slice(off,off+n);
+   return J({data:btoa(d),offset:off+d.length,start:0,alive:T.alive,code:T.code})}
   if(k==='worktrees')return OFF();
   return NF()}})();
 </script>
@@ -377,6 +481,8 @@ def main(argv=None):
     ap.add_argument('--name', help='loop name shown in the demo')
     ap.add_argument('--root-as', help='the loop root as the demo shows it (default: ~/... or its folder name)')
     ap.add_argument('--at', help='freeze the demo clock at this UTC time, e.g. 2026-11-20T09:24:37Z (default: the loop\'s last activity)')
+    ap.add_argument('--no-demo-session', action='store_true',
+                    help='leave out the demo operator session build.py adds (see DEMO ADDITION)')
     ap.add_argument('--force', action='store_true', help='write even if the secrets check finds something')
     ns = ap.parse_args(argv)
     root = os.path.abspath(os.path.expanduser(ns.root))
@@ -396,6 +502,12 @@ def main(argv=None):
     tmp = tempfile.mkdtemp(prefix='tenkm-demo-')
     try:
         api = snapshot(mtv, root, name, at, tmp)
+        api['terminal'] = {}
+        if not ns.no_demo_session:
+            if add_demo_session(api, at, shown):
+                print(f'build: added the demo operator session {DEMO_SESSION} (not loop data; --no-demo-session to leave it out)')
+            else:
+                print(f'build: no demo operator session: no open operator escalation {DEMO_ESCALATION}... raised before it')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     text = scrub(json.dumps(api, default=str, separators=(',', ':')), root, shown)
