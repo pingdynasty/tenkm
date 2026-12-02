@@ -149,14 +149,8 @@ def _freeze(T):
         def today(cls):
             return cls.fromtimestamp(T)
 
-    class date(dt.date):
-        @classmethod
-        def today(cls):
-            return cls.fromtimestamp(T)
-
-    for c in (datetime, date):
-        c.__module__ = 'datetime'
-    dt.datetime, dt.date = datetime, date
+    datetime.__module__ = 'datetime'
+    dt.datetime = datetime
 
 
 if os.environ.get('TENKM_DEMO_NOW'):
@@ -217,9 +211,13 @@ def _snapshot(mtv, app, loop, at):
         sys.exit(f"build: the loop's 10km didn't stop its clock (status.get generated_at "
                  f"{st.get('generated_at')}, not {iso(at)}); see FREEZE in build.py")
     live = json.loads(app.live(loop)[0])
-    for s in live['sessions']:                  # process checks mean nothing in a snapshot
-        if s.get('status') == 'active':
+
+    def alive(s):                               # process checks mean nothing in a snapshot
+        if isinstance(s, dict) and s.get('status') == 'active' and not s.get('closed'):
             s['alive'] = True
+        return s
+    for s in live['sessions']:
+        alive(s)
     # A dispatcher record newer than the snapshot (a run-loop still passing over a stopped loop).
     passes = [live.get('dispatch') or {}, (st.get('dispatcher') or {}).get('last_pass') or {}]
     for d in passes:
@@ -233,6 +231,11 @@ def _snapshot(mtv, app, loop, at):
     acts['terminal'] = dict(acts.get('terminal') or {}, **off)
 
     cycles, issues, sessions = every('cycles'), every('issues'), every('sessions')
+    for s in sessions['rows']:
+        alive(s)
+    timeline = get('timeline')
+    if timeline.get('total', 0) > len(timeline.get('rows') or []):
+        print(f"build: the timeline keeps the latest {len(timeline['rows'])} of {timeline['total']} sessions")
     audits = get('audits')
     cycle = {str(r['id']): get('cycle', id=r['id']) for r in cycles['rows']}
     issue = {r['id']: get('issue', id=r['id']) for r in issues['rows']}
@@ -243,24 +246,32 @@ def _snapshot(mtv, app, loop, at):
     names |= {u.get('session') for c in cycle.values() for u in c.get('usage') or []}
     names |= {c.get(k) for c in cycle.values() for k in ('planner_session', 'curator_session')}
     names |= {t.get('session') for t in task.values()} | {i.get('assigner_session') for i in issue.values()}
+    names |= {r.get('n') for r in timeline.get('rows') or []}      # usage-only sessions without a cycle
     session, log, opsession = {}, {}, {}
     for n in sorted(x for x in names if isinstance(x, str) and mtv.server.SESSION_NAME.fullmatch(x)):
         try:
             session[n] = get('session', name=n)
         except NotFound:
             continue
+        alive(session[n].get('session'))
         lg = get('log', session=n)
         if lg.get('exists'):
             log[n] = lg
-        s = session[n].get('session') or {}
-        if s.get('role') == 'operator' or mtv.server.op_user(n):
-            opsession[n] = app.op_session(loop, n)
+        s, us = session[n].get('session'), session[n].get('usage') or []
+        # The page's rule for an operator session: its record's role, else its last run's, else the name.
+        role = s.get('role') if s else ((us[-1].get('role') if us else None) or ('operator' if n.startswith('operator-') else None))
+        if role == 'operator':
+            opsession[n] = app.op_session(loop, n, got=session[n])
+    summary = app.summary()
+    for e in summary:
+        if e.get('error'):
+            sys.exit(f"build: mtv can't read the loop: {e['error']}")
     return {
         'snapshot_at': at, 'mtv': mtv.__version__, 'live': live,
-        'loops': {'version': mtv.__version__, 'loops': app.summary(), 'actions': acts},
+        'loops': {'version': mtv.__version__, 'loops': summary, 'actions': acts},
         'status': status, 'docs': get('docs'), 'audits': audits,
         'metrics': {b: get('metrics', by=b) for b in mtv.server.BUCKETS},
-        'timeline': get('timeline'),
+        'timeline': timeline,
         'cycles': cycles, 'issues': issues, 'sessions': sessions,
         'cycle': cycle, 'task': task, 'issue': issue, 'audit': audit,
         'session': session, 'log': log, 'opsession': opsession, 'opsessions': app.op_sessions(loop),
@@ -293,7 +304,7 @@ SHIM = r"""<script src="snapshot.js"></script>
  const J=(o,st)=>new Response(JSON.stringify(o),{status:st||200,headers:{'Content-Type':'application/json',ETag:'"snap"'}});
  const NF=()=>J({error:'not found'},404),OFF=()=>J({error:'Not in the demo: a read-only snapshot.'},404);
  const page=(R,q,x)=>{const off=+q.get('offset')||0,lim=Math.min(500,+q.get('limit')||50);return Object.assign({total:R.length,offset:off,rows:R.slice(off,off+lim)},x||{})};
- const has=(s,v)=>(v||'').toLowerCase().includes(s);
+ const has=(s,v)=>(v||'').toLowerCase().includes(s),own=(o,k)=>k!=null&&Object.prototype.hasOwnProperty.call(o,k)?o[k]:null;
  const sum=(R,k,d)=>{const v=R.map(r=>r[k]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)*10**d)/10**d:null};
  window.fetch=async(u,o)=>{const url=new URL(u,location.href);if(!url.pathname.includes('/api/'))return real(u,o);const S=window.__MTV_SNAPSHOT;
   if(!S)return J({error:'Demo snapshot (snapshot.js) not loaded.'},500);
@@ -311,11 +322,12 @@ SHIM = r"""<script src="snapshot.js"></script>
    const R=S.sessions.rows.filter(r=>ok('role',r.role)&&ok('status',r.status)&&(cl!=='true'&&cl!=='false'||r.closed===(cl==='true'))&&(cy==null||cy===''||r.cycle===+cy)&&(!s||has(s,r.name)));
    return J(page(R,q,{totals:{cost_usd:sum(R,'cost_usd',4),credits:sum(R,'credits',2)}}))}
   if(k==='audits'||k==='docs'||k==='status'||k==='opsessions')return J(S[k]);
-  if(k==='cycle'||k==='audit'||k==='task'||k==='issue')return S[k][id]?J(S[k][id]):NF();
-  if(k==='session')return S.session[q.get('name')]?J(S.session[q.get('name')]):NF();
-  if(k==='opsession')return S.opsession[q.get('name')]?J(S.opsession[q.get('name')]):NF();
-  if(k==='log')return J(S.log[q.get('session')]||{exists:false,events:[]});
-  if(k==='worktrees'||k==='terminal')return OFF();
+  if(k==='cycle'||k==='audit'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
+  if(k==='session'||k==='opsession'){const r=own(S[k],q.get('name'));return r?J(r):NF()}
+  if(k==='log')return J(own(S.log,q.get('session'))||{exists:false,events:[]});
+  /* A terminal with nothing in it, its agent gone: the page shows it empty, without an error. */
+  if(k==='terminal')return J({data:'',offset:+q.get('offset')||0,start:0,alive:false,code:null});
+  if(k==='worktrees')return OFF();
   return NF()}})();
 </script>
 """
@@ -379,6 +391,7 @@ def main(argv=None):
     home = os.path.expanduser('~')
     shown = ns.root_as or ('~/' + os.path.relpath(root, home) if root.startswith(home + os.sep) else os.path.basename(root))
     mtv, static = load_mtv(ns.mtv)
+    html = page(static)                         # before anything is written: it may refuse
     at = at or stopped_at(root)
     tmp = tempfile.mkdtemp(prefix='tenkm-demo-')
     try:
@@ -398,7 +411,7 @@ def main(argv=None):
     with open(os.path.join(demo, 'snapshot.js'), 'w', encoding='utf-8') as f:
         f.write('window.__MTV_SNAPSHOT=' + text.replace('</', '<\\/') + ';\n')
     with open(os.path.join(demo, 'index.html'), 'w', encoding='utf-8') as f:
-        f.write(page(static))
+        f.write(html)
     for fn in os.listdir(os.path.join(static, 'vendor')):
         shutil.copyfile(os.path.join(static, 'vendor', fn), os.path.join(demo, 'vendor', fn))
     old = os.path.join(demo, 'snapshot.json')

@@ -9,7 +9,7 @@
  const J=(o,st)=>new Response(JSON.stringify(o),{status:st||200,headers:{'Content-Type':'application/json',ETag:'"snap"'}});
  const NF=()=>J({error:'not found'},404),OFF=()=>J({error:'Not in the demo: a read-only snapshot.'},404);
  const page=(R,q,x)=>{const off=+q.get('offset')||0,lim=Math.min(500,+q.get('limit')||50);return Object.assign({total:R.length,offset:off,rows:R.slice(off,off+lim)},x||{})};
- const has=(s,v)=>(v||'').toLowerCase().includes(s);
+ const has=(s,v)=>(v||'').toLowerCase().includes(s),own=(o,k)=>k!=null&&Object.prototype.hasOwnProperty.call(o,k)?o[k]:null;
  const sum=(R,k,d)=>{const v=R.map(r=>r[k]).filter(x=>x!=null);return v.length?Math.round(v.reduce((a,b)=>a+b,0)*10**d)/10**d:null};
  window.fetch=async(u,o)=>{const url=new URL(u,location.href);if(!url.pathname.includes('/api/'))return real(u,o);const S=window.__MTV_SNAPSHOT;
   if(!S)return J({error:'Demo snapshot (snapshot.js) not loaded.'},500);
@@ -27,11 +27,12 @@
    const R=S.sessions.rows.filter(r=>ok('role',r.role)&&ok('status',r.status)&&(cl!=='true'&&cl!=='false'||r.closed===(cl==='true'))&&(cy==null||cy===''||r.cycle===+cy)&&(!s||has(s,r.name)));
    return J(page(R,q,{totals:{cost_usd:sum(R,'cost_usd',4),credits:sum(R,'credits',2)}}))}
   if(k==='audits'||k==='docs'||k==='status'||k==='opsessions')return J(S[k]);
-  if(k==='cycle'||k==='audit'||k==='task'||k==='issue')return S[k][id]?J(S[k][id]):NF();
-  if(k==='session')return S.session[q.get('name')]?J(S.session[q.get('name')]):NF();
-  if(k==='opsession')return S.opsession[q.get('name')]?J(S.opsession[q.get('name')]):NF();
-  if(k==='log')return J(S.log[q.get('session')]||{exists:false,events:[]});
-  if(k==='worktrees'||k==='terminal')return OFF();
+  if(k==='cycle'||k==='audit'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
+  if(k==='session'||k==='opsession'){const r=own(S[k],q.get('name'));return r?J(r):NF()}
+  if(k==='log')return J(own(S.log,q.get('session'))||{exists:false,events:[]});
+  /* A terminal with nothing in it, its agent gone: the page shows it empty, without an error. */
+  if(k==='terminal')return J({data:'',offset:+q.get('offset')||0,start:0,alive:false,code:null});
+  if(k==='worktrees')return OFF();
   return NF()}})();
 </script>
 <script>/* Demo: the clock stands still at the moment the loop stopped, so ages, durations and the timeline read as they did then. */
