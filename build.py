@@ -289,11 +289,11 @@ def _snapshot(mtv, app, loop, at):
 DEMO_USER = 'alice'
 DEMO_SESSION = 'operator-alice-7q2mfk4d'
 DEMO_ESCALATION = 'ESC11:'          # the open operator escalation it answers, by title prefix
-DEMO_STARTED = 11 * 60              # seconds before the stop time it started
+DEMO_AFTER = 60                     # it starts this long after the loop's last change before it
 DEMO_TYPED = 'Encoders look good, close ESC11.'
 
 
-def demo_terminal(name, shown, esc):
+def demo_terminal(name, shown, esc, state):
     """The session's terminal.log: Claude Code in a pty, as mtv's terminal replays it."""
     wd = f'{shown}/{name}/loop'
     B, D, G, M, R = '\x1b[1m', '\x1b[2m', '\x1b[32m', '\x1b[35m', '\x1b[0m'
@@ -315,7 +315,7 @@ def demo_terminal(name, shown, esc):
         f'{G}●{R} {B}Bash{R}(msm issue list \'{{"status": "open", "assignee_role": "operator"}}\')',
         f'  {D}⎿  {len(esc)} issues{R}',
         '',
-        f'{G}●{R} Session {name} is ready. The loop is stopped (done), and {len(esc)} escalations wait for you:',
+        f'{G}●{R} Session {name} is ready. The loop is {state}, and {len(esc)} escalations wait for you:',
     ]
     for e in esc:
         lines.append(f'  - {e["title"]} ({e["severity"]})')
@@ -324,7 +324,7 @@ def demo_terminal(name, shown, esc):
     return '\r\n'.join(lines).encode()
 
 
-def add_demo_session(api, at, shown):
+def add_demo_session(api, at, root, shown):
     """DEMO ADDITION (see above): add the session to the snapshot; False when the loop has no
     open operator escalation titled DEMO_ESCALATION, or already has a session of that name."""
     live, n = api['live'], DEMO_SESSION
@@ -332,10 +332,18 @@ def add_demo_session(api, at, shown):
     target = [e for e in esc if (e.get('title') or '').startswith(DEMO_ESCALATION)]
     if not target or n in api['session']:
         return False
-    start = int(at) - DEMO_STARTED
-    if epoch(target[0].get('created_at')) and epoch(target[0]['created_at']) >= start:
-        return False                    # it must answer an escalation raised before it started
-    pid = 73388
+    # It starts after everything it would have seen had happened (the loop's last change, the
+    # escalations it lists, the repos' last commits before the stop), so its terminal, clean
+    # worktrees (behind 0) and the loop's state are as they were then.
+    seen = [epoch(live['loop'].get('updated_at'))] + [epoch(e.get('created_at')) for e in esc]
+    seen += [r.get('when') for r in live.get('repos') or [] if isinstance(r.get('when'), (int, float)) and r['when'] < at]
+    start = int(max([s for s in seen if s] or [at])) + DEMO_AFTER
+    if start > int(at) - 4 * 60:
+        return False                    # no room before the stop: it couldn't have read and typed yet
+    lp = live['loop']
+    state = ('stopped' + (f" ({lp['reason']})" if lp.get('reason') else '')) if lp.get('stopped') else 'running'
+    pids = [int(m.group(1)) for s in live['sessions'] if (m := re.match(r'process:(\d+):', s.get('handle') or ''))]
+    pid = max(pids or [70000]) + 587    # a later process than the sessions before it
     handle = f'process:{pid}:{time.strftime("%a %b %d %H:%M:%S %Y", time.gmtime(start + 1))}'
     row = {'name': n, 'role': 'operator', 'cycle': None, 'status': 'active', 'handle': handle,
            'working_directory': f'{shown}/{n}', 'kind': 'interactive', 'started_at': iso(start),
@@ -368,14 +376,18 @@ def add_demo_session(api, at, shown):
     tl['rows'].append({'n': n, 'role': 'operator', 'cycle': None, 's': float(start), 'e': float(at),
                        'active': True, 'harness': None})
     tl['rows'].sort(key=lambda r: r['s'])
+    if tl['total'] > len(tl['rows']) - 1:          # a timeline cut to its latest spans stays that long
+        tl['rows'] = tl['rows'][1:]
     tl['total'] += 1
     st = (api['status'].get('status') or {}).get('sessions')
     if isinstance(st, dict):
         st.setdefault('active', []).append({'name': n, 'role': 'operator', 'cycle': None, 'started_at': iso(start),
                                             'running_secs': int(at) - start, 'timeout_secs': None,
                                             'handle': handle, 'pid': pid})
-    data = demo_terminal(n, shown, esc)
-    api['terminal'] = {n: {'data': base64.b64encode(data).decode('ascii'), 'alive': True, 'code': None}}
+    # Its text comes from loop data (escalation titles): scrubbed and checked like the rest.
+    text = scrub(demo_terminal(n, shown, esc, state).decode(), root, shown)
+    api['terminal'] = {n: {'data': base64.b64encode(text.encode()).decode('ascii'), 'alive': True, 'code': None},
+                       '_text': text}
     return True
 
 
@@ -504,14 +516,15 @@ def main(argv=None):
         api = snapshot(mtv, root, name, at, tmp)
         api['terminal'] = {}
         if not ns.no_demo_session:
-            if add_demo_session(api, at, shown):
+            if add_demo_session(api, at, root, shown):
                 print(f'build: added the demo operator session {DEMO_SESSION} (not loop data; --no-demo-session to leave it out)')
             else:
                 print(f'build: no demo operator session: no open operator escalation {DEMO_ESCALATION}... raised before it')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    term = api['terminal'].pop('_text', '')     # the demo session's terminal, checked as text
     text = scrub(json.dumps(api, default=str, separators=(',', ':')), root, shown)
-    found = check(text)
+    found = check(text + '\n' + term)
     if found:
         print('build: the snapshot contains things that look private:')
         for k, v in found.items():
