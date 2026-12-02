@@ -27,6 +27,7 @@ pre{background:var(--page-soft);margin:0;border:1px solid var(--page-line);borde
 footer{border-top:1px solid var(--page-line);padding:28px 0 48px;color:var(--page-dim);font-size:14px}footer a{color:inherit}
 .intro{display:grid;grid-template-columns:1fr 300px;gap:32px;align-items:center}
 .intro figure{margin:0;text-align:center}.intro img{width:100%;height:auto;display:block}.intro figcaption{font-size:14px;color:var(--page-dim);font-style:italic;margin-top:4px}
+p code{font-family:var(--page-mono);font-size:.9em}
 .code{position:relative;margin:1em 0}.code pre{padding-right:48px}
 .copy{position:absolute;top:8px;right:8px;display:flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border:1px solid var(--page-line);border-radius:6px;background:var(--page-bg);color:var(--page-dim);cursor:pointer;opacity:0;transition:opacity .15s}
 .code:hover .copy,.copy:focus-visible,.copy.done{opacity:1}.copy:hover{color:var(--page-ink);border-color:var(--page-dim)}.copy.done{color:#1a7f37;border-color:#1a7f37}
@@ -54,7 +55,7 @@ footer{border-top:1px solid var(--page-line);padding:28px 0 48px;color:var(--pag
 <section><div class="w">
 <h2>Demo loop: five days porting synth patches to hardware</h2>
 <p>Personally, I like my synthesizers modular. I enlisted 10km to port Max Bruckert's excellent Max/MSP patches to the <a href="https://www.rebeltech.org/products/">Rebel Technology OWL devices</a>, along with a playable web version just like <a href="https://sletz.github.io/faust-gen-patches/web/">Stephane Letz's Faust ports</a>.</p>
-<p>Agent loops excel at what I call XYZ projects: when you want an X, like Y, but with Z. Try to make quality gates deterministic, for consistency and so that tokens can be saved for higher judgement tasks. The auditor also helps by automating repeated tool use, and keeping prompts and context files down.</p>
+<p>Agent loops excel at what I call XYZ projects: when you want an X, like Y, but with Z. Quality gates should be deterministic, both for consistency and so that tokens can be saved for higher judgement tasks. The auditor helps by automating repeated tool use and reducing prompts and context files.</p>
 <div class="num"><div><b>21</b><span>cycles</span></div><div><b>52/56</b><span>tasks accepted</span></div><div><b>108</b><span>agent sessions</span></div><div><b>$285</b><span>in model usage</span></div></div>
 <p>When it had finished I moved the goalpost: make the web version patchable with virtual cables. Because it ain't modular if it ain't got cables. It did, and you can play it here: <a href="https://pingdynasty.github.io/bruckert-gen-patches/web/"><b>OWL Gen Patches</b></a></p>
 <p style="margin-top:22px"><a href="demo/">Browse cycles, tasks, escalations, audits and cost →</a></p>
@@ -70,6 +71,7 @@ docker exec -it myloop 10km kickoff</pre>
 <section><div class="w">
 <h2>mtv, the monkey televisor</h2>
 <p>mtv is 10km's web console. It shows the loop status at a glance and provides an easy way to control loop state, answer escalations and manage the backlog. It also lets you dive deep, analyze loop history, course correct or, if you like, completely change direction.</p>
+<p>mtv reads a loop only through the loop's own <code>10km mcp</code>, and changes it only through the loop's own commands, when started with <code>--allow-actions</code>. The loop can be local, in a container (<code>docker exec</code>) or on another host (<code>ssh</code>), with nothing to install there beyond 10km.</p>
 <pre>pip install git+https://github.com/pingdynasty/mtv
 mtv ~/devel/myloop --open</pre>
 </div></section>
