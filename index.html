@@ -45,7 +45,7 @@ p code{font-family:var(--page-mono);font-size:.9em}
 </div>
 <figure><img src="images/monkey.jpg" width="640" height="640" alt="A monkey at a vintage typewriter, drawn in ink"><figcaption>Ceci n'est pas un singe.</figcaption></figure></div>
 <a class="shot" href="demo/" aria-label="Open the demo"><iframe src="demo/" title="mtv demo" loading="lazy" tabindex="-1" style="pointer-events:none"></iframe></a>
-<div class="cap">Snapshot of the 10km web console showing a real loop building <a href="https://github.com/pingdynasty/bruckert-gen-patches"><b>bruckert-gen-patches</b></a>, as it was on 23 November 2026. The demo is read-only.</div>
+<div class="cap">Snapshot of the 10km web console showing a real loop building <a href="https://github.com/pingdynasty/bruckert-gen-patches"><b>bruckert-gen-patches</b></a>, as it was on 23 November 2026. One operator session was added to show the terminal. The demo is read-only.</div>
 </div>
 <section><div class="w">
 <h2>Four roles and you</h2>
@@ -53,7 +53,7 @@ p code{font-family:var(--page-mono);font-size:.9em}
 <div class="roles"><div><b>Planner</b><span>Refines the plan into tasks for the next cycle.</span></div><div><b>Workers</b><span>Do the tasks, each in its own worktree.</span></div><div><b>Curator</b><span>Validates the work and merges it, or escalates.</span></div><div><b>Auditor</b><span>Inspects the loop and improves how it runs.</span></div></div>
 </div></section>
 <section><div class="w">
-<h2>Demo loop: five days porting synth patches to hardware</h2>
+<h2>Demo loop: three days porting synth patches to hardware</h2>
 <p>Personally, I like my synthesizers modular. I enlisted 10km to port Max Bruckert's excellent Max/MSP patches to the <a href="https://www.rebeltech.org/products/">Rebel Technology OWL devices</a>, along with a playable web version just like <a href="https://sletz.github.io/faust-gen-patches/web/">Stephane Letz's Faust ports</a>.</p>
 <p>Agent loops excel at what I call XYZ projects: when you want an X, like Y, but with Z. Quality gates should be deterministic, both for consistency and so that tokens can be saved for higher judgement tasks. The auditor helps by automating repeated tool use and reducing prompts and context files.</p>
 <div class="num"><div><b>21</b><span>cycles</span></div><div><b>52/56</b><span>tasks accepted</span></div><div><b>108</b><span>agent sessions</span></div><div><b>$285</b><span>in model usage</span></div></div>
@@ -70,7 +70,7 @@ docker exec -it myloop 10km kickoff</pre>
 </div></section>
 <section><div class="w">
 <h2>mtv, the monkey televisor</h2>
-<p>mtv is 10km's web console. It shows the loop status at a glance and provides an easy way to control loop state, answer escalations and manage the backlog. It also lets you dive deep, analyze loop history, course correct or, if you like, completely change direction.</p>
+<p>mtv is 10km's web console. It shows the loop status at a glance and provides an easy way to control loop state, answer and resolve escalations, and run operator sessions. It also lets you dive deep, analyze loop history, course correct or, if you like, completely change direction.</p>
 <p>mtv reads a loop only through the loop's own <code>10km mcp</code>, and changes it only through the loop's own commands, when started with <code>--allow-actions</code>. The loop can be local, in a container (<code>docker exec</code>) or on another host (<code>ssh</code>), with nothing to install there beyond 10km.</p>
 <pre>pip install git+https://github.com/pingdynasty/mtv
 mtv ~/devel/myloop --open</pre>

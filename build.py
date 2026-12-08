@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """Build the tenkm.org demo: a read-only snapshot of a 10km loop, shown in mtv.
 
-    python3 build.py LOOP_ROOT [--mtv PATH] [--out DIR] [--name NAME] [--root-as PATH]
+    python3 build.py LOOP_ROOT [--mtv PATH] [--tenkm PATH] [--out DIR] [--name NAME]
+                     [--root-as PATH] [--at TIME] [--no-demo-session] [--force]
 
-LOOP_ROOT  a loop, or a copy of one (the folder holding .10km/), on a 10km with
-           `10km mcp` (10km 0.2 or later).
---mtv      an mtv 0.2 checkout to take the page and the MCP client from (default:
+LOOP_ROOT  a loop, or a copy of one (the folder holding .10km/ and central/).
+--mtv      an mtv 0.4 checkout to take the page and the MCP client from (default:
            the installed mtv package).
+--tenkm    the 10km checkout whose `bin/10km mcp` serves the loop, with LOOP_ROOT set
+           (default: the loop's own central/loop); 10km 0.2 or later.
 --out      the site folder to write demo/ into (default: this script's folder).
 --name     loop name shown in the demo (default: LOOP_ROOT's folder name).
 --root-as  the loop root as the demo shows it (default: ~/... under your home
            directory, else the folder's name), e.g. for a copy of a loop.
+--at       the UTC time to stop the clock at, e.g. 2026-11-23T15:30:52Z (default: the
+           loop's last activity in loop.db and usage.jsonl).
+--no-demo-session  leave out the operator session build.py adds (DEMO ADDITION below).
+--force    write the demo even if the secrets check finds something.
 
 The snapshot is what mtv's server answers for the loop: build.py runs mtv's own
-App on the loop's own `10km mcp --read-only` (as `mtv --read-only` does), and
+App on the loop's `10km mcp --read-only` (as `mtv --read-only` does), and
 calls each API route the page can ask for. Every "now" is the moment the loop
 stopped (--at to choose another): in mtv, which keeps no clock of its own for
 the API's values, the page's Date is frozen (CLOCK below); in 10km, which has no
@@ -41,6 +47,7 @@ import os
 import re
 import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -52,7 +59,7 @@ NOW_ENV = 'TENKM_DEMO_NOW'
 
 
 def load_mtv(repo):
-    """Import mtv 0.2 (its loops and server modules) from a checkout, or the installed package."""
+    """Import mtv 0.4 (its loops and server modules) from a checkout, or the installed package."""
     if repo:
         pkg = os.path.join(os.path.abspath(os.path.expanduser(repo)), 'mtv')
         spec = importlib.util.spec_from_file_location('mtv', os.path.join(pkg, '__init__.py'),
@@ -65,9 +72,9 @@ def load_mtv(repo):
         import mtv.loops
         import mtv.server
     except ImportError as e:
-        sys.exit(f"build: mtv {getattr(mtv, '__version__', '?')} has no MCP client ({e}): build.py needs mtv 0.2")
-    if not hasattr(mtv.server, 'App'):
-        sys.exit(f'build: mtv {mtv.__version__} has no server.App: build.py needs mtv 0.2')
+        sys.exit(f"build: mtv {getattr(mtv, '__version__', '?')} has no MCP client ({e}): build.py needs mtv 0.4")
+    if not hasattr(mtv.server, 'App') or 2 not in getattr(mtv.server, 'STATUS_FORMATS', ()):
+        sys.exit(f'build: mtv {mtv.__version__} has no server.App or status format 2: build.py needs mtv 0.4')
     return mtv, os.path.join(os.path.dirname(mtv.__file__), 'static')
 
 
@@ -168,18 +175,20 @@ for _p in sys.path:
 """
 
 
-def snapshot(mtv, root, name, at, tmp):
-    """Every API response the page can ask for, from mtv's App on the loop's `10km mcp --read-only`,
-    with 10km's clock stopped at `at`."""
+def snapshot(mtv, root, tenkm, name, at, tmp):
+    """Every API response the page can ask for, from mtv's App on `tenkm`'s `10km mcp --read-only`
+    serving the loop at root (the loop's own central/loop when tenkm is None), with 10km's clock
+    stopped at `at`."""
     clock = os.path.join(tmp, 'clock')
     os.makedirs(clock)
     with open(os.path.join(clock, 'sitecustomize.py'), 'w', encoding='utf-8') as f:
         f.write(FREEZE)
     # mtv's server environment (no LOOP_ROOT, MSM_DB, LOOP_SESSION ... of this shell), plus the clock.
-    env = mtv.loops.server_env(root)
+    # With tenkm, LOOP_ROOT=root too.
+    env = mtv.loops.server_env(root, tenkm or '')
     env.update({'PYTHONPATH': clock, NOW_ENV: repr(float(at))})
     env.pop('PYTHONSAFEPATH', None)
-    loop = mtv.loops.Loop(name, name, root, read_only=True, env=env)
+    loop = mtv.loops.Loop(name, name, root, tenkm=tenkm or '', read_only=True, env=env)
     app = mtv.server.App({'state_dir': os.path.join(tmp, 'state'), 'read_only': True}, [loop])
     try:
         return _snapshot(mtv, app, loop, at)
@@ -282,13 +291,14 @@ def _snapshot(mtv, app, loop, at):
 # snapshot to show mtv's operator terminal. Operator `alice` opened it a little before the
 # loop's stop time and typed an answer to an open operator escalation (DEMO_ESCALATION) that
 # its agent hasn't acted on yet, so the escalation stays open. Every record the page reads
-# for it is made here, in the shapes 10km 0.2 and mtv 0.2 give: the session row (loop.live,
+# for it is made here, in the shapes 10km 0.4 and mtv 0.4 give: the session row (loop.live,
 # sessions.search, sessions.get), its operator-session page and dashboard row (mtv's
 # /api/opsession, /api/opsessions), its worktrees, its timeline span, status.get's active
 # session and its terminal.log (replayed through the shim). --no-demo-session leaves it out.
 DEMO_USER = 'alice'
 DEMO_SESSION = 'operator-alice-7q2mfk4d'
 DEMO_ESCALATION = 'ESC11:'          # the open operator escalation it answers, by title prefix
+                                    # (10km 0.4 numbers issues, and keeps the titles' ESCn)
 DEMO_AFTER = 60                     # it starts this long after the loop's last change before it
 DEMO_TYPED = 'Encoders look good, close ESC11.'
 
@@ -325,13 +335,16 @@ def demo_terminal(name, shown, esc, state):
 
 
 def add_demo_session(api, at, root, shown):
-    """DEMO ADDITION (see above): add the session to the snapshot; False when the loop has no
-    open operator escalation titled DEMO_ESCALATION, or already has a session of that name."""
+    """DEMO ADDITION (see above): add the session to the snapshot. None when added, else why not:
+    the loop has no open operator escalation titled DEMO_ESCALATION, already has a session of
+    that name, or leaves no room for it before the stop."""
     live, n = api['live'], DEMO_SESSION
     esc = [e for e in live['escalations'] if e.get('assignee_role') == 'operator' and e.get('status') == 'open']
     target = [e for e in esc if (e.get('title') or '').startswith(DEMO_ESCALATION)]
-    if not target or n in api['session']:
-        return False
+    if not target:
+        return f'no open operator escalation {DEMO_ESCALATION}...'
+    if n in api['session']:
+        return f'the loop already has a session {n}'
     # It starts after everything it would have seen had happened (the loop's last change, the
     # escalations it lists, the repos' last commits before the stop), so its terminal, clean
     # worktrees (behind 0) and the loop's state are as they were then.
@@ -339,7 +352,7 @@ def add_demo_session(api, at, root, shown):
     seen += [r.get('when') for r in live.get('repos') or [] if isinstance(r.get('when'), (int, float)) and r['when'] < at]
     start = int(max([s for s in seen if s] or [at])) + DEMO_AFTER
     if start > int(at) - 4 * 60:
-        return False                    # no room before the stop: it couldn't have read and typed yet
+        return 'no room before the stop'   # it couldn't have read and typed yet
     lp = live['loop']
     state = ('stopped' + (f" ({lp['reason']})" if lp.get('reason') else '')) if lp.get('stopped') else 'running'
     pids = [int(m.group(1)) for s in live['sessions'] if (m := re.match(r'process:(\d+):', s.get('handle') or ''))]
@@ -354,12 +367,17 @@ def add_demo_session(api, at, root, shown):
     srch = api['sessions']
     srch['rows'].append(dict(row, usage={'runs': 0, 'duration_ms': None, 'num_turns': None,
                                          'input_tokens': None, 'output_tokens': None}))
-    srch['rows'].sort(key=lambda s: (s.get('started_at') or '', s['name']), reverse=True)
+    srch['rows'].sort(key=lambda s: s['name'])                            # as sessions.search: started_at
+    srch['rows'].sort(key=lambda s: s.get('started_at') or '', reverse=True)   # descending, then name
     srch['total'] += 1
     api['session'][n] = {'session': dict(row), 'usage': [], 'task': None, 'name': n,
                          'kind': 'interactive', 'exit_code': None, 'cancelled': False}
-    repos = [{'repo': r['name'], 'path': f'{shown}/{n}/{r["name"]}', 'branch': n, 'head': r['commit'],
-              'main_branch': r['branch'], 'main_commit': r['commit'], 'commits': [], 'ahead': 0,
+    def sha(repo, short):               # full, as sessions.worktrees gives them
+        p = subprocess.run(['git', '-C', os.path.join(root, 'central', repo), 'rev-parse', '--verify', '-q',
+                            f'{short}^{{commit}}'], capture_output=True, text=True)
+        return p.stdout.strip() or short if p.returncode == 0 else short
+    repos = [{'repo': r['name'], 'path': f'{shown}/{n}/{r["name"]}', 'branch': n, 'head': sha(r['name'], r['commit']),
+              'curated_branch': r['branch'], 'curated_commit': sha(r['name'], r['commit']), 'commits': [], 'ahead': 0,
               'commits_truncated': False, 'behind': 0, 'files': [], 'files_total': 0, 'files_truncated': False,
               'diffstat': {'files': 0, 'insertions': 0, 'deletions': 0, 'truncated': False, 'rows': []}}
              for r in live.get('repos') or []]
@@ -385,10 +403,19 @@ def add_demo_session(api, at, root, shown):
                                             'running_secs': int(at) - start, 'timeout_secs': None,
                                             'handle': handle, 'pid': pid})
     # Its text comes from loop data (escalation titles): scrubbed and checked like the rest.
-    text = scrub(demo_terminal(n, shown, esc, state).decode(), root, shown)
+    # The escalations to the operator open when it started: those open at the stop, and any answered
+    # or resolved between its start and the stop; most severe first, then newest.
+    then = [i for i in api['issues']['rows'] if i.get('type') == 'escalation' and i.get('assignee_role') == 'operator'
+            and (epoch(i.get('created_at')) or 0) <= start
+            and not any((epoch(i.get(k)) or at + 1) <= start for k in ('answered_at', 'resolved_at'))]
+    sev = {'blocking': 0, 'high': 1, 'low': 2}
+    then.sort(key=lambda i: i.get('created_at') or '', reverse=True)
+    then.sort(key=lambda i: sev.get(i.get('severity'), 3))
+    text = scrub(demo_terminal(n, shown, then, state).decode(), root, shown)
     api['terminal'] = {n: {'data': base64.b64encode(text.encode()).decode('ascii'), 'alive': True, 'code': None},
                        '_text': text}
-    return True
+    api['demo_session'] = n             # the banner says it was added
+    return None
 
 
 def scrub(text, root, shown):
@@ -455,10 +482,10 @@ CLOCK = """<script>/* Demo: the clock stands still at the moment the loop stoppe
  if(window.echarts){const init=echarts.init;echarts.init=function(...a){const c=init.apply(this,a),so=c.setOption;c.setOption=function(o,...r){return so.call(this,o&&typeof o==='object'?Object.assign({},o,{animation:false}):o,...r)};return c}}F.UTC=R.UTC;F.parse=R.parse;F.prototype=R.prototype;window.Date=F})();</script>
 """
 
-BANNER = """<div id="demo-banner"><span>mtv demo · a read-only snapshot of the <b id="snapn"></b> loop, taken <span id="snapt"></span> · <a href="https://github.com/pingdynasty/mtv" target="_blank" rel="noopener">mtv on GitHub</a></span><a id="demo-close" href="../" title="Close the demo and return to tenkm.org" aria-label="Close the demo and return to tenkm.org"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Close</span></a></div>
+BANNER = """<div id="demo-banner"><span>mtv demo · a read-only snapshot of the <b id="snapn"></b> loop, taken <span id="snapt"></span><span id="snapd" hidden>, with one operator session added to show the terminal</span> · <a href="https://github.com/pingdynasty/mtv" target="_blank" rel="noopener">mtv on GitHub</a></span><a id="demo-close" href="../" title="Close the demo and return to tenkm.org" aria-label="Close the demo and return to tenkm.org"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Close</span></a></div>
 <style>#demo-banner{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:center;min-height:32px;font:13px var(--page-sans);background:var(--page-lime);color:var(--page-on,#fff);padding:6px 104px 6px 14px;text-align:center}#demo-banner a{color:inherit;text-decoration:underline}#demo-banner b{font-weight:600}#demo-close{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid currentColor;border-radius:4px;font-weight:600;text-decoration:none!important;white-space:nowrap}#demo-close:hover,#demo-close:focus-visible{background:rgba(255,255,255,.2)}@media(max-width:600px){#demo-banner{padding-right:48px}#demo-close span{display:none}#demo-close{padding:5px 7px}}</style>
 <script>addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open],.modal:not([hidden])")&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))location.href="../"})</script>
-<script>(()=>{const S=window.__MTV_SNAPSHOT;if(!S)return;document.getElementById('snapn').textContent=S.live.name;
+<script>(()=>{const S=window.__MTV_SNAPSHOT;if(!S)return;document.getElementById('snapn').textContent=S.live.name;document.getElementById('snapd').hidden=!S.demo_session;
  document.getElementById('snapt').textContent=new Date(S.snapshot_at*1000).toLocaleString([],{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})})()</script>
 """
 
@@ -501,7 +528,8 @@ ICONS = ('<link rel="icon" id="favicon" href="../favicon.svg" type="image/svg+xm
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Build the tenkm.org demo from a 10km loop.')
     ap.add_argument('root', metavar='LOOP_ROOT')
-    ap.add_argument('--mtv', help='mtv 0.2 checkout (default: installed mtv)')
+    ap.add_argument('--mtv', help='mtv 0.4 checkout (default: installed mtv)')
+    ap.add_argument('--tenkm', help="10km checkout serving the loop (default: the loop's central/loop)")
     ap.add_argument('--out', default=HERE, help='site folder (default: this folder)')
     ap.add_argument('--name', help='loop name shown in the demo')
     ap.add_argument('--root-as', help='the loop root as the demo shows it (default: ~/... or its folder name)')
@@ -513,8 +541,10 @@ def main(argv=None):
     root = os.path.abspath(os.path.expanduser(ns.root))
     if not os.path.exists(os.path.join(root, '.10km', 'loop.db')):
         sys.exit(f'build: no loop database at {root}/.10km/loop.db')
-    if not os.path.exists(os.path.join(root, 'central', 'loop', 'bin', '10km')):
-        sys.exit(f'build: no 10km at {root}/central/loop/bin/10km')
+    tenkm = os.path.abspath(os.path.expanduser(ns.tenkm)) if ns.tenkm else None
+    exe = os.path.join(tenkm or os.path.join(root, 'central', 'loop'), 'bin', '10km')
+    if not os.path.exists(exe):
+        sys.exit(f'build: no 10km at {exe}')
     at = epoch(ns.at) if ns.at else None
     if ns.at and at is None:
         sys.exit(f'build: --at {ns.at!r} is not a UTC time like 2026-11-20T09:24:37Z')
@@ -526,13 +556,14 @@ def main(argv=None):
     at = at or stopped_at(root)
     tmp = tempfile.mkdtemp(prefix='tenkm-demo-')
     try:
-        api = snapshot(mtv, root, name, at, tmp)
+        api = snapshot(mtv, root, tenkm, name, at, tmp)
         api['terminal'] = {}
         if not ns.no_demo_session:
-            if add_demo_session(api, at, root, shown):
+            why = add_demo_session(api, at, root, shown)
+            if why is None:
                 print(f'build: added the demo operator session {DEMO_SESSION} (not loop data; --no-demo-session to leave it out)')
             else:
-                print(f'build: no demo operator session: no open operator escalation {DEMO_ESCALATION}... raised before it')
+                print(f'build: no demo operator session: {why}')
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     term = api['terminal'].pop('_text', '')     # the demo session's terminal, checked as text
@@ -558,7 +589,7 @@ def main(argv=None):
     c = api['live']['counts']
     tk = api['live'].get('tenkm') or {}
     print(f'build: {name}: {c["cycles"]} cycles, {c["tasks"]} tasks, {c["issues"]} issues, '
-          f'{c["usage_sessions"]} sessions; clock frozen at {iso(api["snapshot_at"])}; {len(text) / 1e6:.1f} MB; '
+          f'{c["sessions"]} sessions ({c["usage_sessions"]} with usage); clock frozen at {iso(api["snapshot_at"])}; {len(text) / 1e6:.1f} MB; '
           f'mtv {mtv.__version__}, 10km {tk.get("version")}')
     print(f'build: wrote {demo}/ (open demo/index.html, or serve {os.path.abspath(ns.out)})')
 
