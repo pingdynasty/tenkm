@@ -9,9 +9,9 @@ Static site: a landing page and an mtv demo on a read-only snapshot of the bruck
     demo/snapshot.js      precomputed API responses (a script, so the demo also opens from disk)
     demo/vendor/          Apache ECharts (Apache-2.0), xterm.js and its fit addon (MIT)
     build.py              writes demo/ from a loop
-    tools/                the scripts that ported the bruckert-10km copy to 10km 0.4 (below)
+    tools/                the scripts that ported the bruckert-10km copy to 10km 0.4 and later (below)
 
-`build.py` writes `demo/` from a loop. It needs mtv 0.4, installed or as `--mtv`, and a 10km
+`build.py` writes `demo/` from a loop. It needs mtv 0.6, installed or as `--mtv`, and a 10km
 with `10km mcp` and `status.get` (10km 0.2 or later): the loop's own `central/loop`, or a 10km
 checkout as `--tenkm`, which serves the loop with `LOOP_ROOT` set. It runs mtv's own server code
 on that `10km mcp --read-only` and records every API answer the page can ask for, with the clock
@@ -24,6 +24,11 @@ and `datetime.now()`.
 `--root-as PATH` shows the loop root as PATH (by default `~/...`), and `--name` names the loop.
 It refuses to write anything that looks like a secret or a local path, unless `--force`.
 
+The demo is read-only: every action mtv offers (the loop's buttons, answers, issue changes,
+schedules, the budget, sessions and terminals) is off, with the demo as the reason. mtv's host
+monitor would show the building machine, not the loop, so the demo leaves it out; its gate
+failures show only when the loop's evidence has failed gate runs (the bruckert-10km copy has none).
+
 **The demo session.** The demo adds one thing the loop never had: an interactive operator
 session, `operator-alice-7q2mfk4d`, so the page can show its terminal. It starts a minute after
 the last change it would have seen (here five minutes before the stop; none if that leaves under
@@ -33,7 +38,7 @@ four minutes), and its terminal shows operator `alice` typing an answer to an op
 added. `--no-demo-session` leaves it out.
 
 **The bruckert-10km demo** is a copy of that loop as it stopped on 2026-11-23, ported to 10km
-0.4.0 and built with mtv 0.4.0:
+0.6.0 and built with mtv 0.6.0:
 
 1. The copy: loop.db as it was at the stop (schema 2); each central repo cloned and kept on its
    curated branch at its commit at the stop (`loop` at e075cd2 on `bruckert`, the others on
@@ -55,12 +60,19 @@ added. `--no-demo-session` leaves it out.
    stay out of this repo. It also writes
    `.10km/dispatch.json`, the dispatcher's record of its last pass, which the copy lost, as a
    pass at the stop, ok (as the earlier demo showed it).
+6. Schema 4 to 5: 10km 0.6.0's `10km init`, from a 10km checkout at v0.6.0, with the clock
+   stopped at the stop (build.py's `FREEZE` as `sitecustomize.py` in a folder CLOCK, and
+   `TENKM_DEMO_NOW`, the stop in epoch seconds), so the `auditor` schedule it makes from the
+   Auditor sessions is created then. Schedules replace audits: it drops the five audit reports (its
+   backup keeps them; mtv 0.6 has no audit pages), and gives each Auditor session the cycle planned
+   last before it started. It adds nothing to the action log.
 
         python3 tools/migrate_v2_v3.py COPY/.10km/loop.db --verify msm-0.3.0.py
         LOOP_ROOT=COPY 10km-0.4.0/bin/10km init
         python3 tools/backfill_sessions.py COPY --root-as ~/devel/bruckert-10km --until 2026-11-23T15:30:52Z
         python3 tools/demo_fixups.py COPY --at 2026-11-23T15:30:52Z --rename-user OLD=NEW
-        python3 build.py COPY --mtv mtv-0.4.0 --tenkm 10km-0.4.0 --name bruckert-10km \
+        PYTHONPATH=CLOCK TENKM_DEMO_NOW=1795447852 LOOP_ROOT=COPY 10km-0.6.0/bin/10km init
+        python3 build.py COPY --mtv mtv-0.6.0 --tenkm 10km-0.6.0 --name bruckert-10km \
             --root-as '~/devel/bruckert-10km' --at 2026-11-23T15:30:52Z
 
 Serve the folder as-is (GitHub Pages, Netlify, S3, any static host). No server code.

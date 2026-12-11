@@ -5,7 +5,7 @@
                      [--root-as PATH] [--at TIME] [--no-demo-session] [--force]
 
 LOOP_ROOT  a loop, or a copy of one (the folder holding .10km/ and central/).
---mtv      an mtv 0.4 checkout to take the page and the MCP client from (default:
+--mtv      an mtv 0.6 checkout to take the page and the MCP client from (default:
            the installed mtv package).
 --tenkm    the 10km checkout whose `bin/10km mcp` serves the loop, with LOOP_ROOT set
            (default: the loop's own central/loop); 10km 0.2 or later.
@@ -59,7 +59,7 @@ NOW_ENV = 'TENKM_DEMO_NOW'
 
 
 def load_mtv(repo):
-    """Import mtv 0.4 (its loops and server modules) from a checkout, or the installed package."""
+    """Import mtv 0.6 (its loops and server modules) from a checkout, or the installed package."""
     if repo:
         pkg = os.path.join(os.path.abspath(os.path.expanduser(repo)), 'mtv')
         spec = importlib.util.spec_from_file_location('mtv', os.path.join(pkg, '__init__.py'),
@@ -72,9 +72,9 @@ def load_mtv(repo):
         import mtv.loops
         import mtv.server
     except ImportError as e:
-        sys.exit(f"build: mtv {getattr(mtv, '__version__', '?')} has no MCP client ({e}): build.py needs mtv 0.4")
-    if not hasattr(mtv.server, 'App') or 2 not in getattr(mtv.server, 'STATUS_FORMATS', ()):
-        sys.exit(f'build: mtv {mtv.__version__} has no server.App or status format 2: build.py needs mtv 0.4')
+        sys.exit(f"build: mtv {getattr(mtv, '__version__', '?')} has no MCP client ({e}): build.py needs mtv 0.6")
+    if not hasattr(mtv.server, 'App') or 3 not in getattr(mtv.server, 'STATUS_FORMATS', ()):
+        sys.exit(f'build: mtv {mtv.__version__} has no server.App or status format 3: build.py needs mtv 0.6')
     return mtv, os.path.join(os.path.dirname(mtv.__file__), 'static')
 
 
@@ -236,8 +236,23 @@ def _snapshot(mtv, app, loop, at):
     off = {'enabled': False, 'reason': DEMO}
     acts = live['actions']
     acts.update(off)
-    acts['sessions'] = dict(off)
-    acts['terminal'] = dict(acts.get('terminal') or {}, **off)
+    for k, v in acts.items():                   # sessions, terminal, schedules, severity, update, create, budget
+        if isinstance(v, dict) and 'enabled' in v:
+            acts[k] = dict(v, **off)
+    if isinstance(acts.get('update'), dict):
+        acts['update']['fields'] = []
+
+    # Loop health (mtv 0.6): the host monitor is the building machine's load and memory now,
+    # not the loop's, so it stays out; gate failures only when the loop's evidence has some.
+    features = live.setdefault('features', {})
+    features['host'] = False
+    gates = None
+    if features.get('gates'):
+        g = get('gates', pages=mtv.server.GATES_MAX // mtv.server.GATES_PAGE)
+        if g.get('rows'):
+            gates = {'all': g, 'cycle': {}, 'session': {}}
+        else:
+            features['gates'] = False
 
     cycles, issues, sessions = every('cycles'), every('issues'), every('sessions')
     for s in sessions['rows']:
@@ -245,10 +260,11 @@ def _snapshot(mtv, app, loop, at):
     timeline = get('timeline')
     if timeline.get('total', 0) > len(timeline.get('rows') or []):
         print(f"build: the timeline keeps the latest {len(timeline['rows'])} of {timeline['total']} sessions")
-    audits = get('audits')
+    schedules = get('schedules')
     cycle = {str(r['id']): get('cycle', id=r['id']) for r in cycles['rows']}
     issue = {r['id']: get('issue', id=r['id']) for r in issues['rows']}
-    audit = {str(r['id']): get('audit', id=r['id']) for r in audits}
+    if gates:
+        gates['cycle'] = {str(i): get('gates', cycle=i) for i in cycle}
     task_ids = [t['id'] for c in cycle.values() for t in c.get('tasks') or []]
     task = {i: get('task', id=i) for i in task_ids}
     names = {r['name'] for r in sessions['rows']} | {s['name'] for s in live['sessions']}
@@ -263,6 +279,8 @@ def _snapshot(mtv, app, loop, at):
         except NotFound:
             continue
         alive(session[n].get('session'))
+        if gates:
+            gates['session'][n] = get('gates', session=n)
         lg = get('log', session=n)
         if lg.get('exists'):
             log[n] = lg
@@ -278,11 +296,11 @@ def _snapshot(mtv, app, loop, at):
     return {
         'snapshot_at': at, 'mtv': mtv.__version__, 'live': live,
         'loops': {'version': mtv.__version__, 'loops': summary, 'actions': acts},
-        'status': status, 'docs': get('docs'), 'audits': audits,
+        'status': status, 'docs': get('docs'), 'schedules': schedules, 'gates': gates,
         'metrics': {b: get('metrics', by=b) for b in mtv.server.BUCKETS},
         'timeline': timeline,
         'cycles': cycles, 'issues': issues, 'sessions': sessions,
-        'cycle': cycle, 'task': task, 'issue': issue, 'audit': audit,
+        'cycle': cycle, 'task': task, 'issue': issue,
         'session': session, 'log': log, 'opsession': opsession, 'opsessions': app.op_sessions(loop),
     }
 
@@ -291,14 +309,14 @@ def _snapshot(mtv, app, loop, at):
 # snapshot to show mtv's operator terminal. Operator `alice` opened it a little before the
 # loop's stop time and typed an answer to an open operator escalation (DEMO_ESCALATION) that
 # its agent hasn't acted on yet, so the escalation stays open. Every record the page reads
-# for it is made here, in the shapes 10km 0.4 and mtv 0.4 give: the session row (loop.live,
+# for it is made here, in the shapes 10km 0.6 and mtv 0.6 give: the session row (loop.live,
 # sessions.search, sessions.get), its operator-session page and dashboard row (mtv's
 # /api/opsession, /api/opsessions), its worktrees, its timeline span, status.get's active
 # session and its terminal.log (replayed through the shim). --no-demo-session leaves it out.
 DEMO_USER = 'alice'
 DEMO_SESSION = 'operator-alice-7q2mfk4d'
 DEMO_ESCALATION = 'ESC11:'          # the open operator escalation it answers, by title prefix
-                                    # (10km 0.4 numbers issues, and keeps the titles' ESCn)
+                                    # (10km 0.4 and later number issues, and keep the titles' ESCn)
 DEMO_AFTER = 60                     # it starts this long after the loop's last change before it
 DEMO_TYPED = 'Encoders look good, close ESC11.'
 
@@ -371,7 +389,8 @@ def add_demo_session(api, at, root, shown):
     srch['rows'].sort(key=lambda s: s.get('started_at') or '', reverse=True)   # descending, then name
     srch['total'] += 1
     api['session'][n] = {'session': dict(row), 'usage': [], 'task': None, 'name': n,
-                         'kind': 'interactive', 'exit_code': None, 'cancelled': False}
+                         'kind': 'interactive', 'exit_code': None, 'cancelled': False,
+                         'commits': []}           # an operator session's Loop-Session commits: none yet
     def sha(repo, short):               # full, as sessions.worktrees gives them
         p = subprocess.run(['git', '-C', os.path.join(root, 'central', repo), 'rev-parse', '--verify', '-q',
                             f'{short}^{{commit}}'], capture_output=True, text=True)
@@ -461,8 +480,14 @@ SHIM = r"""<script src="snapshot.js"></script>
   if(k==='sessions'){const ok=(f,v)=>!q.get(f)||q.get(f)==='all'||v===q.get(f),cl=q.get('closed'),cy=q.get('cycle');
    const R=S.sessions.rows.filter(r=>ok('role',r.role)&&ok('status',r.status)&&(cl!=='true'&&cl!=='false'||r.closed===(cl==='true'))&&(cy==null||cy===''||r.cycle===+cy)&&(!s||has(s,r.name)));
    return J(page(R,q,{totals:{cost_usd:sum(R,'cost_usd',4),credits:sum(R,'credits',2)}}))}
-  if(k==='audits'||k==='docs'||k==='status'||k==='opsessions')return J(S[k]);
-  if(k==='cycle'||k==='audit'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
+  if(k==='docs'||k==='status'||k==='opsessions'||k==='schedules')return J(S[k]);
+  /* Gate failures: what the loop's evidence had (the page asks only when it has some); the host monitor
+     would be the building machine's, not the loop's, so the demo has none. */
+  if(k==='gates'){const G=S.gates;if(!G)return J({rows:[],unsupported:'Not in the demo: the snapshot has no gate runs.'});const cy=q.get('cycle'),n=q.get('session');
+   if(cy!=null)return J(own(G.cycle,cy)||{rows:[]});if(n!=null)return J(own(G.session,n)||{rows:[]});
+   const w=Math.min(200,Math.max(1,+q.get('pages')||1)*20),R=G.all.rows||[];return J({rows:R.slice(0,w),more:R.length>w})}
+  if(k==='host')return J({unsupported:'Not in the demo: a read-only snapshot.'});
+  if(k==='cycle'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
   if(k==='session'||k==='opsession'){const r=own(S[k],q.get('name'));return r?J(r):NF()}
   if(k==='log')return J(own(S.log,q.get('session'))||{exists:false,events:[]});
   /* A recorded terminal.log (the demo operator session's), read as sessions.terminal_read reads it;
@@ -528,7 +553,7 @@ ICONS = ('<link rel="icon" id="favicon" href="../favicon.svg" type="image/svg+xm
 def main(argv=None):
     ap = argparse.ArgumentParser(description='Build the tenkm.org demo from a 10km loop.')
     ap.add_argument('root', metavar='LOOP_ROOT')
-    ap.add_argument('--mtv', help='mtv 0.4 checkout (default: installed mtv)')
+    ap.add_argument('--mtv', help='mtv 0.6 checkout (default: installed mtv)')
     ap.add_argument('--tenkm', help="10km checkout serving the loop (default: the loop's central/loop)")
     ap.add_argument('--out', default=HERE, help='site folder (default: this folder)')
     ap.add_argument('--name', help='loop name shown in the demo')

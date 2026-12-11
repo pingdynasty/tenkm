@@ -30,8 +30,14 @@
   if(k==='sessions'){const ok=(f,v)=>!q.get(f)||q.get(f)==='all'||v===q.get(f),cl=q.get('closed'),cy=q.get('cycle');
    const R=S.sessions.rows.filter(r=>ok('role',r.role)&&ok('status',r.status)&&(cl!=='true'&&cl!=='false'||r.closed===(cl==='true'))&&(cy==null||cy===''||r.cycle===+cy)&&(!s||has(s,r.name)));
    return J(page(R,q,{totals:{cost_usd:sum(R,'cost_usd',4),credits:sum(R,'credits',2)}}))}
-  if(k==='audits'||k==='docs'||k==='status'||k==='opsessions')return J(S[k]);
-  if(k==='cycle'||k==='audit'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
+  if(k==='docs'||k==='status'||k==='opsessions'||k==='schedules')return J(S[k]);
+  /* Gate failures: what the loop's evidence had (the page asks only when it has some); the host monitor
+     would be the building machine's, not the loop's, so the demo has none. */
+  if(k==='gates'){const G=S.gates;if(!G)return J({rows:[],unsupported:'Not in the demo: the snapshot has no gate runs.'});const cy=q.get('cycle'),n=q.get('session');
+   if(cy!=null)return J(own(G.cycle,cy)||{rows:[]});if(n!=null)return J(own(G.session,n)||{rows:[]});
+   const w=Math.min(200,Math.max(1,+q.get('pages')||1)*20),R=G.all.rows||[];return J({rows:R.slice(0,w),more:R.length>w})}
+  if(k==='host')return J({unsupported:'Not in the demo: a read-only snapshot.'});
+  if(k==='cycle'||k==='task'||k==='issue'){const r=own(S[k],id);return r?J(r):NF()}
   if(k==='session'||k==='opsession'){const r=own(S[k],q.get('name'));return r?J(r):NF()}
   if(k==='log')return J(own(S.log,q.get('session'))||{exists:false,events:[]});
   /* A recorded terminal.log (the demo operator session's), read as sessions.terminal_read reads it;
@@ -55,6 +61,7 @@
 .app{display:grid;grid-template-columns:280px minmax(0,1fr);min-height:1080px}
 .side{border-right:1px solid var(--page-line);background:var(--page-ink2);padding:14px 0;font-family:var(--page-mono);font-size:12px;overflow:auto}
 .brand{font-family:var(--page-serif);font-weight:600;font-size:21px;padding:0 16px 12px}.brand span{color:var(--page-dim);font-weight:400;font-size:12px}
+.launch.sec{background:transparent!important;color:var(--page-lime)!important;border:1px solid var(--page-lime);margin-top:-6px;padding:6px}.launch[disabled]{opacity:.45;cursor:not-allowed}
 .launch{color:var(--page-on)!important;border-radius:3px!important;font-family:var(--page-sans)!important;font-size:13px;margin:0 16px 14px;width:calc(100% - 32px);background:var(--page-lime);color:var(--page-ink);border:0;padding:9px;font-family:var(--page-mono);font-weight:600;cursor:pointer}
 .sec>summary{list-style:none;cursor:pointer;padding:8px 16px;color:var(--page-dim);display:flex;justify-content:space-between;border-top:1px solid var(--page-line);user-select:none}
 .sec>summary::-webkit-details-marker{display:none}.sec>summary:before{content:'▸';margin-right:8px}.sec[open]>summary:before{content:'▾'}.sec>summary b{margin-right:auto;font-weight:600;color:var(--page-bone)}
@@ -135,7 +142,7 @@ th.tog{cursor:pointer;user-select:none}th.tog:hover{color:var(--page-bone)}
 .escb.blocking{border-color:var(--page-red);background:color-mix(in srgb,var(--page-red) 7%,var(--page-ink))}
 .escb .m{font-family:var(--page-mono);font-size:11px;color:var(--page-dim)}.escb .m b{color:var(--page-bone)}
 .escb .t{font-family:var(--page-serif);font-size:18px;font-weight:600;margin:8px 0 6px;line-height:1.35}.escb .d{font-size:13px;color:var(--page-dim);line-height:1.5;margin-bottom:8px}
-.escb textarea{min-height:60px;margin-bottom:8px}button.b[disabled]{opacity:.45;cursor:not-allowed}.seg .b.on{background:var(--page-bone);color:var(--page-ink)}
+.escb textarea{min-height:60px;margin-bottom:8px}select.sevsel{width:auto;padding:3px 6px;font-family:var(--page-mono);font-size:12px;cursor:pointer}select.sevsel.blocking{border-color:var(--page-red)}select.sevsel.high{border-color:var(--page-amber)}#ictl textarea{margin-bottom:8px}button.b[disabled]{opacity:.45;cursor:not-allowed}.seg .b.on{background:var(--page-bone);color:var(--page-ink)}
 
 /* status labels: quiet text, never button-like */
 .tag{border:0!important;background:transparent!important;padding:0!important;font-family:var(--page-sans);font-size:12px;color:var(--page-dim)!important;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
@@ -179,7 +186,18 @@ button.b.kill:not([disabled]){color:var(--page-red);border-color:color-mix(in sr
 .sidetog{float:right;margin:2px 10px 0 0;background:transparent;border:1px solid var(--page-line);color:var(--page-dim);font-family:var(--page-mono);font-size:12px;line-height:1;padding:4px 7px;cursor:pointer;border-radius:3px}
 .sidetog:hover{color:var(--page-bone);border-color:var(--page-bone)}.sidetog:focus-visible{outline:2px solid var(--page-lime);outline-offset:1px}
 .app.coll{grid-template-columns:38px minmax(0,1fr)}.app.coll .side{padding:10px 0;overflow:hidden}.app.coll .side>:not(.sidetog){display:none}.app.coll .sidetog{float:none;display:block;margin:0 auto}
+/* Schedules: the row a link names (#/schedules/<name>) is marked; the edit form sits under the table. */
+tr.on td{background:var(--page-ink2)}tr.on td:first-child{box-shadow:inset 2px 0 var(--page-lime)}#schtab td{vertical-align:top}#schtab td.wrap{font-family:var(--page-sans);white-space:normal}#schform{border:1px solid var(--page-line);padding:14px 16px;margin:18px 0;max-width:760px}
 @media(max-width:860px){.app.coll{grid-template-columns:1fr}.app.coll .side{padding:6px 10px}.app.coll .sidetog{margin:0}}
+/* Search: the sidebar's box over the shown loop (#/search/<q>), matches marked in the results. */
+.gsearch{display:block;margin:0 16px 12px;width:calc(100% - 32px);font-family:var(--page-sans);font-size:13px;padding:6px 8px;background:var(--page-ink)}
+#main mark{background:color-mix(in srgb,var(--page-amber) 28%,transparent);color:inherit;padding:0 1px;border-radius:2px}
+#budget .bar{margin:8px 0 12px;max-width:520px}#budget .bar i.over{background:var(--page-red)}
+/* Loop health: launch backoff (a banner on the dashboard), gate failures (their log tails), the host monitor. */
+#backoff .bo{display:inline-block;margin-right:18px;white-space:nowrap}#backoff .bo.red{color:var(--page-red)}#backoff .b{margin:8px 6px 0 0}
+pre.gtail{margin:0;max-height:220px;overflow:auto;font-family:var(--page-mono);font-size:11px;line-height:1.5;background:var(--page-ink2);border:1px solid var(--page-ink3);padding:8px 10px;white-space:pre-wrap;word-break:break-word}
+#gtab tr.glog td,.gtab tr.glog td{padding-top:0;border-bottom:1px solid var(--page-line)}#gtab tr.gr td,.gtab tr.gr td{border-bottom:0}
+#host .hv{font-family:var(--page-serif);font-size:24px;font-weight:600}#host .hch{height:90px;margin-top:6px}#host .warn{margin:8px 0 0}
 </style></head><body><div id="demo-banner"><span>mtv demo · a read-only snapshot of the <b id="snapn"></b> loop, taken <span id="snapt"></span><span id="snapd" hidden>, with one operator session added to show the terminal</span> · <a href="https://github.com/pingdynasty/mtv" target="_blank" rel="noopener">mtv on GitHub</a></span><a id="demo-close" href="../" title="Close the demo and return to tenkm.org" aria-label="Close the demo and return to tenkm.org"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Close</span></a></div>
 <style>#demo-banner{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:center;min-height:32px;font:13px var(--page-sans);background:var(--page-lime);color:var(--page-on,#fff);padding:6px 104px 6px 14px;text-align:center}#demo-banner a{color:inherit;text-decoration:underline}#demo-banner b{font-weight:600}#demo-close{position:absolute;right:8px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border:1px solid currentColor;border-radius:4px;font-weight:600;text-decoration:none!important;white-space:nowrap}#demo-close:hover,#demo-close:focus-visible{background:rgba(255,255,255,.2)}@media(max-width:600px){#demo-banner{padding-right:48px}#demo-close span{display:none}#demo-close{padding:5px 7px}}</style>
 <script>addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open],.modal:not([hidden])")&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))location.href="../"})</script>
@@ -187,13 +205,13 @@ button.b.kill:not([disabled]){color:var(--page-red);border-color:color-mix(in sr
  document.getElementById('snapt').textContent=new Date(S.snapshot_at*1000).toLocaleString([],{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})})()</script>
 
 <div class="app"><aside class="side" id="side"><button class="sidetog" id="sidetog" aria-controls="side" onclick="sideTog()"></button><div class="brand">mtv<span id="lname"></span></div><div id="loopsw"></div>
-<button class="launch" onclick="go('launch')">+ launch session</button><div id="tree"></div><div class="live" id="live">connecting…</div><div class="ver" id="ver"></div></aside>
+<button class="launch" onclick="go('launch')">+ launch session</button><div id="newb"></div><input id="gsearch" class="gsearch" type="search" placeholder="Search issues, sessions, cycles" aria-label="Search this loop's issues, sessions and cycles" autocomplete="off" spellcheck="false" oninput="gsInput(this.value)" onkeydown="if(event.key==='Enter'){clearTimeout(GS_T);gsGo(this.value)}"><div id="tree"></div><div class="live" id="live">connecting…</div><div class="ver" id="ver"></div></aside>
 <main id="main"><h1>Loading the loop…</h1></main></div><div class="toast" id="toast"></div>
 <script>
 const LS={get(k){try{return window.localStorage.getItem(k)}catch(e){return null}},set(k,v){try{window.localStorage.setItem(k,v)}catch(e){}}};
 const TH={"light": {"Ledger": ["#ffffff", "#f6f5f1", "#1d2329", "#1f4e8c", "#b45309"], "Oxford": ["#ffffff", "#f3f5f8", "#14213d", "#002147", "#c27c0e"], "Claret": ["#fffdfb", "#f7f2ee", "#2a1f1f", "#7b1e3a", "#c47f17"], "Slate": ["#ffffff", "#f4f5f6", "#1b1f24", "#36454f", "#d97706"], "Teal": ["#ffffff", "#f2f7f7", "#132a2e", "#0f6e74", "#c2711a"]}, "dark": {"Midnight": ["#12161c", "#191f27", "#e4e8ee", "#7aa7e8", "#f0b25a"], "Graphite": ["#1a1a1a", "#222222", "#e8e6e1", "#c8f03c", "#ffae3b"], "Nord": ["#2e3440", "#353c4a", "#eceff4", "#88c0d0", "#ebcb8b"], "Ember": ["#1c1714", "#241e1a", "#efe6dc", "#e8a15c", "#f2c14e"], "Forest": ["#141a17", "#1a221e", "#e3ebe5", "#7cc49a", "#e3b55b"]}};
 let S=null,view='dash',arg=null,LOG={};let SELK='';document.addEventListener('click',e=>{const sm=e.target.closest('details.sec>summary');if(!sm)return;const d=sm.parentElement;setTimeout(()=>{open[d.dataset.k]=d.open;LS.set('mtv-open',JSON.stringify(open))},0)});
-const open=Object.assign({cycle:true,sess:true,bl:false,aud:false,hist:true},(()=>{try{return JSON.parse(LS.get('mtv-open')||'{}')}catch(e){return {}}})());
+const open=Object.assign({cycle:true,sess:true,bl:false,hist:true},(()=>{try{return JSON.parse(LS.get('mtv-open')||'{}')}catch(e){return {}}})());
 const $=s=>document.querySelector(s);const esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(t.h);t.h=setTimeout(()=>t.style.display='none',3500)}
 const ts=x=>x?new Date(typeof x==='number'?x*1000:x):null;
@@ -216,7 +234,9 @@ const thT=l=>`<th class="tog" tabindex="0" role="button" aria-label="${l}: showi
 function togT(th){const all=[...document.querySelectorAll('th.tog')],i=all.indexOf(th);TMODE=TMODE==='rel'?'abs':'rel';LS.set('mtv-tmode',TMODE);render();
  const now=document.querySelectorAll('th.tog');if(i>=0&&now[i])now[i].focus()}
 /* Refresh the "ago" and "so far" figures in place (the page re-renders only when the loop changes). */
-function tickT(){document.querySelectorAll('.rt').forEach(e=>{e.textContent=e.dataset.k==='ago'?ago(e.dataset.a):dur(e.dataset.a,new Date())})}
+function tickT(){document.querySelectorAll('.rt').forEach(e=>{e.textContent=e.dataset.k==='ago'?ago(e.dataset.a):e.dataset.k==='left'?left(e.dataset.a):dur(e.dataset.a,new Date())})}
+/* How long until x, as ago() words it (0s once it has passed). */
+function left(x){const d=ts(x);return d?secs((d-Date.now())/1000):'—'}
 function inl(t){return t.replace(/`([^`]+)`/g,(m,c)=>'\u0000'+btoa(unescape(encodeURIComponent(c)))+'\u0000')
  .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s.,;:)]|$)/g,'$1<i>$2</i>')
  .replace(/\u0000([^\u0000]*)\u0000/g,(m,b)=>'<code>'+decodeURIComponent(escape(atob(b)))+'</code>')}
@@ -266,16 +286,17 @@ function urlLoop(){return new URLSearchParams(location.search).get('loop')}
 function loopURL(id,hash){const q=new URLSearchParams(location.search);q.set('loop',id);q.delete('token');return '?'+q.toString()+hash}
 function switcher(){const el=$('#loopsw');if(!el||!LOOPS)return;if(LOOPS.length<2){el.innerHTML='';return}
  el.innerHTML=`<select id="loopsel" aria-label="Loop" onchange="switchLoop(this.value)">${LOOPS.map(l=>`<option value="${esc(l.id)}" ${l.id===LOOP?'selected':''}>${esc(l.name)}${l.error?' · unavailable':''}</option>`).join('')}</select>`}
-function switchLoop(id,fromURL){if(id===LOOP)return;LOOP=id;LS.set('mtv-loop',id);switcher();ETAG='';S=null;STATUS_R=null;TU=null;TSP=null;
+function switchLoop(id,fromURL){if(id===LOOP)return;clearTimeout(GS_T);LOOP=id;LS.set('mtv-loop',id);switcher();ETAG='';S=null;SED=null;NI=null;STATUS_R=null;TU=null;TSP=null;GPN=1;RD=null;const bt=$('#bud-total');if(bt)bt.value='';   /* a total typed for one loop is never another's */
  if(!fromURL){history.pushState(null,'',loopURL(id,'#/'));view='dash';arg=null}$('#main').innerHTML=LOADING;load('init')}
-function unavailable(msg){plainTab((LOOPS.find(l=>l.id===LOOP)||{}).name);$('#tree').innerHTML='';$('#ver').textContent='';$('#lname').textContent=' / '+(LOOPS.find(l=>l.id===LOOP)||{}).name;
+function unavailable(msg){plainTab((LOOPS.find(l=>l.id===LOOP)||{}).name);$('#tree').innerHTML='';$('#newb').innerHTML='';$('#ver').textContent='';$('#lname').textContent=' / '+(LOOPS.find(l=>l.id===LOOP)||{}).name;
  $('#main').innerHTML=`<div class="crumb">LOOP UNAVAILABLE</div><h1>mtv can't read this loop.</h1><div class="warn">${esc(msg)}</div>`;$('#live').textContent='unavailable'}
-async function load(force){try{if(!LOOPS)await loops();if(!LOOP){$('#main').innerHTML='<h1>No loops configured.</h1>';return}
-  const r=await fetch(A('/live'),{cache:'no-store',headers:ETAG&&!force?{'If-None-Match':ETAG}:{}});
+async function load(force){try{if(!LOOPS)await loops();if(!LOOP){$('#main').innerHTML='<h1>No loops configured.</h1>';return}const lp=LOOP;
+  const r=await fetch(A('/live'),{cache:'no-store',headers:ETAG&&!force?{'If-None-Match':ETAG}:{}});if(lp!==LOOP)return;   /* switched meanwhile */
   if(r.status===304){$('#live').textContent='updated '+hm(new Date())+(S&&S.actions.enabled?' · actions on':' · read-only');tickT();return}
-  if(r.status===503||r.status===500){const d=await r.json().catch(()=>({}));ETAG='';S=null;unavailable(d.error||('HTTP '+r.status));return}
+  if(r.status===503||r.status===500){const d=await r.json().catch(()=>({}));if(lp!==LOOP)return;ETAG='';S=null;unavailable(d.error||('HTTP '+r.status));return}
   if(!r.ok)throw new Error('HTTP '+r.status);
-  ETAG=r.headers.get('ETag')||'';S=await r.json();GEN++;
+  const d_=await r.json();if(lp!==LOOP)return;   /* switched meanwhile: another loop's state */
+  ETAG=r.headers.get('ETag')||'';S=d_;GEN++;notice(LOOP,S);
   $('#live').textContent='updated '+hm(new Date())+(S.actions.enabled?' · actions on':' · read-only');$('#lname').textContent=' / '+S.name;flag();$('#ver').textContent='mtv '+S.version+' · '+tkv(S.tenkm);
   if(force==='init'&&!LS.get('mtv-mb')&&S.counts.cycles>150)MB='day';
   if(force==='init'){const [v,a]=fromHash();view=V[v]?v:'dash';arg=a}tree();if(force||!document.querySelector('#main textarea:focus, #main input:focus, #rng.drag')){const y=scrollY;ANIM=!!force;render();scrollTo(0,y)}}catch(e){if(String(e.message)==='401')return;$('#live').textContent='server unreachable';if(!S)$('#main').innerHTML=`<div class="crumb">mtv</div><h1>Can't reach server.</h1><div class="warn">${esc(String(e&&e.message||e))}</div><p class="dim">mtv retries every few seconds.</p>`}}
@@ -305,24 +326,24 @@ async function paint(want){if(want===ICONSET)return;ICONSET=want;
  setIcon(c.toDataURL('image/png'),'image/png')}
 function it(label,v,a,led,cls=''){const on=view===v&&String(arg)===String(a)?' on':'';return `<div class="it ${cls}${on}" role="link" tabindex="0" title="${esc(label)}" ${a===null?'':`data-a="${esc(a)}" `}onclick="go('${v}',${a===null?'null':'this.dataset.a'})">${led?`<i class="led ${esc(led)}"></i>`:''}${esc(label)}</div>`}
 function sec(k,t,cnt,body,ac,sel){if(sel&&SELK!==k+':'+arg){open[k]=true;SELK=k+':'+arg}return `<details class="sec" ${open[k]?'open':''} data-k="${k}"><summary><b>${t}</b><span class="cnt ${ac?'a':''}">${esc(cnt)}</span></summary>${body}</details>`}
-function tree(){const c=curC(),L=S.loop,e=openEsc(),N=S.counts;const ss=[...S.sessions].sort((a,b)=>(a.status!=='active')-(b.status!=='active')||(b.started_at>a.started_at?1:-1));
+function tree(){const c=curC(),L=S.loop,e=openEsc(),N=S.counts;newB();const ss=[...S.sessions].sort((a,b)=>(a.status!=='active')-(b.status!=='active')||(b.started_at>a.started_at?1:-1));
  const cst=c.status==='open'?(L.stopped?'open · loop stopped':({plan:'planning',execute:'executing',curate:'curating'}[L.phase])):'closed'+(L.stopped?' · loop stopped':L.phase==='plan'?' · planning '+planningCycle(c):'');
  const escH=e.length?`<div class="escside"><div class="eh">NEEDS YOU · ${e.length}</div>${e.map(x=>`<div class="it esci ${esc(sevCls(x))}${view==='issue'&&sameId(arg,x.id)?' on':''}" title="${esc(title(x))}" data-a="${esc(x.id)}" onclick="go('issue',this.dataset.a)"><i class="led ${esc(sevCls(x))}"></i><b>${escHead(x)}</b>&nbsp;${typeTag(x)}${esc(title(x))}</div>`).join('')}</div>`:`<div class="noesc">No escalations waiting</div>`;
  const more=(n,shown,v,a,lbl)=>n>shown?it(`all ${n} ${lbl}…`,v,a,null,'sub'):'';
- $('#tree').innerHTML=escH+it('Dashboard','dash',null,null,'top')+it('Status report','status',null,null,'top')+it('Goals and plan','goals',null,null,'top')+it('Cost and metrics','metrics',null,null,'top')+
+ $('#tree').innerHTML=escH+it('Dashboard','dash',null,null,'top')+it('Status report','status',null,null,'top')+it('Goals and plan','goals',null,null,'top')+it('Cost and metrics','metrics',null,null,'top')+it('Schedules','schedules',null,null,'top')+(S.features&&S.features.gates?it('Gate failures','gates',null,null,'top'):'')+
  sec('cycle','Cycle',c.id??'—',c.id==null?'<div class="it dim">no cycles yet</div>':it(`cycle ${c.id} ${cst}`,'cycle',c.id,c.status==='open'&&!L.stopped?'active':L.stopped?stopLed(L):'accepted')+S.cycle_tasks.map(t=>it(t.shortname,'task',t.id,t.status,'sub')).join(''),0,(view==='cycle'&&arg==c.id)||(view==='task'&&S.cycle_tasks.some(t=>t.id===arg)))+
  sec('sess','Sessions',ss.filter(s=>s.status==='active').length+' active',ss.map(s=>it(s.name,'session',s.name,s.status==='active'&&s.alive===false?'blocking':s.status)).join('')||'<div class="it dim">none</div>',0,view==='session'&&ss.some(s=>s.name===arg))+
  sec('bl','Backlog',N.backlog_open,S.backlog.map(b=>it(b.title,'issue',b.id,b.severity==='low'?'waiting':b.severity)).join('')+more(N.backlog_open,S.backlog.length,'issues','backlog','open items'),0,view==='issue'&&S.backlog.some(b=>sameId(b.id,arg)))+
- sec('aud','Audits',N.audits,S.audits.map(a=>it(`audit ${a.id} · ${dt(a.created_at)}`,'audit',a.id,'accepted')).join('')+more(N.audits,S.audits.length,'audits',null,'audits'),0,view==='audit'&&S.audits.some(a=>a.id==arg))+
  sec('hist','History','',it(`Cycles · ${N.cycles}`,'cycles',null)+it(`Issues · ${N.issues}`,'issues',null)+it(N.sessions!=null?`Sessions · ${N.sessions}`:'Sessions','sessions',null),0,view==='cycles'||view==='issues'||view==='sessions')+
  '<div class="navsep">'+it('Settings','settings',null,null,'top')+'</div>'}
-function go(v,a=null,fromHash){if(!fromHash){const h=hashOf(v,a);if(location.hash!==h)history.pushState(null,'',h)}if(v==='status')STATUS_R=null;if(v==='issues'&&a==='backlog'){IF={type:'backlog',status:'open',op:'all',q:'',off:0};a=null}ANIM=true;view=v;arg=a;if(!S)return;tree();render();window.scrollTo(0,0)}
+function go(v,a=null,fromHash){if(v!=='search')clearTimeout(GS_T);   /* a search still waiting to run would take the page back */
+ if(!fromHash){const h=hashOf(v,a);if(location.hash!==h)history.pushState(null,'',h)}if(v==='status')STATUS_R=null;if(v==='issues'&&a==='backlog'){IF={type:'backlog',status:'open',op:'all',q:'',off:0};a=null}ANIM=true;view=v;arg=a;if(!S)return;tree();render();window.scrollTo(0,0)}
 function renderSess(){const el=$('#sess');if(view!=='metrics'||!el)return render();const keep=VK.filter(k=>!k.includes('|tl:'));VK=keep;el.innerHTML=sessBlock();timeChart();initRange()}
-function render(){const tf=TERM&&TERM.box.contains(document.activeElement);const keep={};document.querySelectorAll('#main textarea[id]').forEach(t=>keep[t.id]=t.value);const fq=document.activeElement&&document.activeElement.id==='q'?document.activeElement.selectionStart:null;
+function render(){const tf=TERM&&TERM.box.contains(document.activeElement);const keep={};document.querySelectorAll('#main textarea[id]').forEach(t=>keep[t.id]=t.value);const bt=$('#bud-total');if(bt&&bt.dataset.loop===LOOP)keep['bud-total']=bt.value;const bf=document.activeElement&&document.activeElement.id==='bud-total';const fq=document.activeElement&&document.activeElement.id==='q'?document.activeElement.selectionStart:null;
  const m=$('#main');m.dataset.v=view;VK=[];m.innerHTML=(V[view]||V.dash)(arg);
- if(view==='metrics'){charts();timeChart();initRange()}if(view==='launch')lc();if(view==='session'&&$('#alog'))loadLog(arg);if(view==='cycle')cycleChart(arg);termAttach(view==='session'?arg:null);if(tf&&TERM&&TERM.x)TERM.x.focus();
- Object.entries(keep).forEach(([k,v])=>{const t=document.getElementById(k);if(t)t.value=v});if(fq!=null&&$('#q')){$('#q').focus();$('#q').setSelectionRange(fq,fq)}}
-function hashOf(v,a){return v==='dash'&&a==null?'#/':'#/'+v+(a!=null&&a!=='x'?'/'+encodeURIComponent(a):'')}
+ if(view==='metrics'){charts();timeChart();initRange()}if(view==='launch')lc();if(view==='session'&&$('#alog'))loadLog(arg);if(view==='cycle')cycleChart(arg);if(view==='dash'){hostCharts();hostPoll()}termAttach(view==='session'?arg:null);if(tf&&TERM&&TERM.x)TERM.x.focus();
+ Object.entries(keep).forEach(([k,v])=>{const t=document.getElementById(k);if(t)t.value=v});if(fq!=null&&$('#q')){$('#q').focus();$('#q').setSelectionRange(fq,fq)}if(bf&&$('#bud-total'))$('#bud-total').focus()}
+function hashOf(v,a){return v==='dash'&&a==null?'#/':'#/'+v+(a!=null&&(a!=='x'||v==='schedules'||v==='search')?'/'+encodeURIComponent(a):'')}
 function fromHash(){const m=location.hash.match(/^#\/([a-z]+)(?:\/(.+))?$/);if(!m)return ['dash',null];const a=m[2]?decodeURIComponent(m[2]):null;return [m[1],m[1]==='issue'&&a?a.replace(/^issue(?=\d+$)/,''):a]}
 addEventListener('popstate',()=>{const [v,a]=fromHash();const u=urlLoop();
  if(u&&u!==LOOP&&LOOPS&&LOOPS.some(l=>l.id===u)){view=v;arg=a;switchLoop(u,true);return}
@@ -358,13 +379,91 @@ const ROmsg=()=>esc(S.actions.reason||'Read-only.');const RO_='';
 function planningCycle(c){const p=S.sessions.find(x=>x.role==='planner'&&x.status==='active');return p&&p.cycle!=null&&p.cycle>c.id?p.cycle:c.id+1}
 /* A cycle's duration: planned to curated; so far while open; — for a closed cycle never curated (an imported one). */
 const cycDur=c=>!c.planned_at?'—':c.curated_at?dur(c.planned_at,c.curated_at):c.status==='open'?dur(c.planned_at)+' so far':'—';
-function escCard(x){const op=x.assignee_role==='operator';const ro=!S.actions.enabled;return `<div class="escb ${esc(sevCls(x))}"><div class="m"><span class="tag ${esc(sevCls(x))}">${esc(x.severity)}</span> ${typeTag(x)}<b>${escHead(x)}</b> · ${esc(x.assigner_role)} → ${esc(x.assignee_role)} · ${ago(x.created_at)} ago</div><div class="t">${link('issue',x.id,title(x))}</div><div class="d" style="cursor:pointer" data-a="${esc(x.id)}" onclick="if(!event.target.closest('a')&&!event.metaKey&&!event.ctrlKey&&!String(getSelection()))go('issue',this.dataset.a)">${esc((x.description||'').slice(0,420))}${(x.description||'').length>420?'… ':' '}${link('issue',x.id,'read in full')}</div>${op?`${ro?`<div class="ro">${ROmsg()}</div>`:''}<textarea id="ans-${esc(x.id)}" ${ro?'disabled':''} placeholder="Your decision, as an instruction for the loop"></textarea><button class="b p" ${ro?'disabled':''} data-id="${esc(x.id)}" onclick="answerI(this.dataset.id)">answer</button>${!x.assigner_session?`<button class="b" data-id="${esc(x.id)}" onclick="answerI(this.dataset.id,1)">resolve</button>`:''}`:`<div class="dim" style="font-size:12px">Assigned to the ${esc(x.assignee_role)}; shown for information.</div>`}</div>`}
-async function answerI(id,res){const v=document.getElementById('ans-'+id).value.trim();if(!v){toast('Write your decision first');return}
- if(res&&!confirm(`Resolve ${/^\d+$/.test(id)?'issue'+id:id}?\n\nIt is closed, with your text as its resolution.`))return;await act(res?'resolve':'answer',{id:issueArg(id),resolution:v},res?'resolved':'answered; the assigner will act on it')}
+function escCard(x){const op=x.assignee_role==='operator';const ro=!S.actions.enabled;return `<div class="escb ${esc(sevCls(x))}"><div class="m"><span class="tag ${esc(sevCls(x))}">${esc(x.severity)}</span> ${typeTag(x)}<b>${escHead(x)}</b> · ${esc(x.assigner_role)} → ${esc(x.assignee_role)} · ${ago(x.created_at)} ago</div><div class="t">${link('issue',x.id,title(x))}</div><div class="d" style="cursor:pointer" data-a="${esc(x.id)}" onclick="if(!event.target.closest('a')&&!event.metaKey&&!event.ctrlKey&&!String(getSelection()))go('issue',this.dataset.a)">${esc((x.description||'').slice(0,420))}${(x.description||'').length>420?'… ':' '}${link('issue',x.id,'read in full')}</div>${op?`${ro?`<div class="ro">${ROmsg()}</div>`:''}<textarea id="ans-${esc(x.id)}" ${ro?'disabled':''} placeholder="Your decision, as an instruction for the loop"></textarea><button class="b p" ${ro||pend(x.id)?'disabled':''} data-id="${esc(x.id)}" onclick="answerI(this.dataset.id)">answer</button>${!x.assigner_session?`<button class="b" ${ro||pend(x.id)?'disabled':''} data-id="${esc(x.id)}" onclick="answerI(this.dataset.id,1)">resolve</button>`:''}`:`<div class="dim" style="font-size:12px">Assigned to the ${esc(x.assignee_role)}; shown for information.</div>`}</div>`}
+/* The record of an issue the page shows: its page's, else the live view's escalation. */
+const issueRec=id=>{const e=C[LOOP+'|i:'+id];return e&&e.data&&!e.data.error?e.data:(S.escalations||[]).find(x=>sameId(x.id,id))};
+const issueName=id=>/^\d+$/.test(String(id))?'issue'+id:String(id);
+/* Answer (open) or resolve (open or answered) an issue with the text of its box: issues.answer and
+   issues.resolve, mtv passing its operator. Resolving asks first; so does answering an issue that is
+   assigned to another role than the operator (you answer for it). */
+async function answerI(id,res){if(pend(id))return;const lp=LOOP,v=document.getElementById('ans-'+id).value.trim();if(!v){toast(res?'Write the resolution first':'Write your decision first');return}
+ const x=issueRec(id)||{},n=issueName(id);
+ if(res&&!confirm(`Resolve ${n}?\n\nIt is closed, with your text as its resolution.${x.status==='open'&&x.assigner_session?`\n\nIt is still open: the ${x.assigner_role||'session'} that raised it gets no answer to act on.`:''}`))return;
+ if(!res&&x.assignee_role&&x.assignee_role!=='operator'&&!confirm(`Answer ${n} for the ${x.assignee_role}?\n\nYour text is recorded as its answer, ${x.assigner_role&&x.assigner_role!=='operator'?`for the ${x.assigner_role} that raised it to act on`:'and it comes back to you, who raised it, to resolve'}. An answer can't be withdrawn.`))return;
+ const r=await issueAct(id,res?'resolve':'answer',{id:issueArg(id),resolution:v},res?n+' resolved':n+' answered; the assigner will act on it');
+ if(r.code===0&&LOOP===lp){const t=document.getElementById('ans-'+id);if(t)t.value=''}}   /* else the answer would stay, as the resolution; not another loop's box */
+/* Issue actions waiting for their answer, by `${LOOP}:${id}`: that issue's controls are drawn disabled,
+   and a second submission is ignored. When the answer comes (or the request fails), the page reloads
+   and shows what the loop now holds. */
+const PENDING=new Set(),pend=id=>PENDING.has(LOOP+':'+id);
+async function issueAct(id,cmd,body,label){const k=LOOP+':'+id;if(PENDING.has(k))return {error:'pending'};PENDING.add(k);
+ try{render();return await act(cmd,body,label)}catch(e){const m=String(e&&e.message||e);toast(m);return {error:m}}
+ finally{PENDING.delete(k);const f=document.activeElement;if(f&&f.matches('select.sevsel'))f.blur();load(true)}}
+
+/* An issue's severity as a control (issues.update, M117): with actions on, for an open or answered issue;
+   disabled, with the reason, on a loop whose server lacks the tool. Clicks stay off the row it is in. */
+const SEVS=['low','high','blocking'];const sevSt=()=>S.actions.severity||{enabled:false,reason:S.actions.reason||'Read-only.'};
+function sevSel(i){const sv=sevSt(),opts=SEVS.includes(i.severity)?SEVS:[i.severity].concat(SEVS);
+ return `<select class="sevsel ${esc(i.severity)}" data-id="${esc(i.id)}" data-was="${esc(i.severity)}" aria-label="Severity of ${esc(issueName(i.id))}" ${sv.enabled?pend(i.id)?'disabled':'':`disabled title="${esc(sv.reason)}"`} onclick="event.stopPropagation()" onkeydown="event.stopPropagation()" onchange="sevSet(this)">${opts.map(v=>`<option value="${esc(v)}" ${v===i.severity?'selected':''}>${esc(v)}</option>`).join('')}</select>`}
+/* Change a severity, asking first; declined, the control goes back. */
+async function sevSet(el){const id=el.dataset.id,was=el.dataset.was,v=el.value,n=issueName(id);if(v===was)return;
+ if(!confirm(`Change the severity of ${n} from ${was} to ${v}?\n\nThe previous severity is not kept.\n\nRuns: msm issue update ${shq(String(id))} ${shq(JSON.stringify({severity:v}))}`)){el.value=was;el.blur();return}
+ await issueAct(id,'issue-severity',{id:issueArg(id),severity:v},n+': severity '+v)}
+/* Making an issue (issues.create): one form, the New issue page (#/newissue), opened by the sidebar's
+   + backlog, the issues page's new issue and an issue's follow up, each with its own presets (NI). */
+const crSt=()=>S.actions.create||{enabled:false,reason:S.actions.reason||'Read-only.'};let NI=null;
+const niBlank=()=>({type:'backlog',assignee:'planner',severity:'low',title:'',description:'',urgent_if:''});
+function newIssue(o){NI=Object.assign(niBlank(),o||{});go('newissue')}
+function newB(){const cr=crSt();$('#newb').innerHTML=S.actions.enabled?`<button class="launch sec" id="newbl" onclick="newIssue()"${cr.enabled?'':` disabled title="${esc(cr.reason)}"`}>+ backlog</button>`:''}
+async function niSave(){if(pend('new'))return;const f={type:NI.type.trim(),title:NI.title.trim(),assignee_role:NI.assignee,severity:NI.severity},u=NI.urgent_if.trim();
+ if(NI.description.trim())f.description=NI.description;if(u)f.urgent_if=u;
+ if(!f.type){toast('Give it a type');return}if(!f.title){toast('Give it a title');return}
+ if(!confirm(`Create ${/^[aeiou]/i.test(f.type)?'an':'a'} ${f.type} for the ${f.assignee_role}?\n\n${f.title}\n\nSeverity ${f.severity}. It can't be deleted, only resolved.\n\nRuns: msm issue create ${shq(JSON.stringify(f))}`))return;
+ const lp=LOOP,r=await issueAct('new','issue-create',f,'issue created');if(LOOP!==lp)return;
+ if(r.code!==0){if(!r.error)toast('✗ '+(r.err||r.out||'not created').trim().slice(-300));return}
+ let id=null;try{const o=JSON.parse(r.out);id=o.id!=null?o.id:(o.issue||{}).id}catch(e){}   /* stdout: the created issue, as JSON */
+ NI=null;if(id!=null)go('issue',String(id));else go('issues')}
+const manageable=i=>S.actions.enabled&&(i.status==='open'||i.status==='answered');
+/* The issue page's controls: with actions on, for any open or answered issue (its severity, and a text to
+   answer an open one or resolve it); with actions off, an open escalation to you shows its box disabled. */
+/* The issue page's RECORD. With actions on, for an open or answered issue, its severity, urgent_if and assignee ("assigned
+   to": the planner, the curator, the operator or one of the loop's schedules) are controls, sent together by "update": one
+   issues.update with the fields that changed, of those the loop's issues.update takes (S.actions.update.fields: severity
+   alone on an older 10km, the others then shown as values, with why). Asked first, with the command; drawn disabled while
+   pending, and redrawn from what the loop then holds. Else the values as text. RD: the draft, for one issue's record as read. */
+let RD=null;
+const upSt=()=>S.actions.update||{enabled:false,reason:S.actions.reason||'Read-only.',fields:[]};
+const recKey=i=>JSON.stringify([i.id,i.severity,i.urgent_if||'',i.assignee_role||'']);
+function issueRecord(i){const st=upSt(),F=st.fields||[],on=S.actions.enabled&&manageable(i)&&numId(i)&&st.enabled,can=k=>on&&F.includes(k),dis=pend(i.id)?' disabled':'';
+ if(!RD||RD.key!==recKey(i))RD={key:recKey(i),severity:i.severity,urgent_if:i.urgent_if||'',assignee_role:i.assignee_role||''};
+ const sch=can('assignee_role')?((get('sch','/api/schedules')||{}).rows||[]).map(r=>r.name):[],who=[...new Set(['planner','curator','operator',...sch,i.assignee_role].filter(Boolean))];
+ const opts=(vs,cur,lab)=>vs.map(v=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(v)}${lab?lab(v):''}</option>`).join('');
+ const sev=can('severity')?`<select id="rec-sev" class="sevsel ${esc(RD.severity)}" aria-label="Severity" onchange="RD.severity=this.value"${dis}>${opts(SEVS.includes(i.severity)?SEVS:[i.severity,...SEVS],RD.severity)}</select>`:`<span class="tag ${esc(i.severity)}">${esc(i.severity)}</span>`;
+ const urg=can('urgent_if')?`<input id="rec-urg" maxlength="2000" value="${esc(RD.urgent_if)}" placeholder="none" aria-label="Urgent if" oninput="RD.urgent_if=this.value" style="padding:3px 6px;font-family:var(--page-mono);font-size:12px"${dis}>`:esc(i.urgent_if);
+ const asg=can('assignee_role')?`<select id="rec-who" class="sevsel" aria-label="Assigned to" onchange="RD.assignee_role=this.value"${dis}>${opts(who,RD.assignee_role,v=>sch.includes(v)?' (schedule)':'')}</select>`:esc(i.assignee_role||'—');
+ return kv({id:numId(i)?esc(i.id):esc(short(i.id)),severity:sev,urgent_if:urg,'assigned to':asg,assigner:link('session',i.assigner_session),created_at:dt(i.created_at)+' · '+ago(i.created_at)+' ago',answered_at:dt(i.answered_at),resolved_at:dt(i.resolved_at),branch:esc(i.branch)})
+  +(on?`<div style="margin-top:12px"><button class="b p" id="rec-go" data-id="${esc(i.id)}" onclick="recSave(this.dataset.id)"${dis}>update</button>${F.length<3?'<div class="ro" id="recro">Changing urgent_if and the assignee needs a 10km update.</div>':''}</div>`
+   :S.actions.enabled&&manageable(i)&&numId(i)?`<div class="ro" id="recro">${esc(st.reason)}</div>`:'')}
+async function recSave(id){if(pend(id))return;const i=issueRec(id)||{},F=upSt().fields||[],f={},n=issueName(id),u=RD.urgent_if.trim();
+ if(F.includes('severity')&&RD.severity!==i.severity)f.severity=RD.severity;
+ if(F.includes('urgent_if')&&u!==(i.urgent_if||'').trim())f.urgent_if=u||null;   /* null clears it */
+ if(F.includes('assignee_role')&&RD.assignee_role&&RD.assignee_role!==i.assignee_role)f.assignee_role=RD.assignee_role;
+ if(!Object.keys(f).length){toast('Nothing changed');return}
+ const lab={severity:'severity',urgent_if:'urgent if',assignee_role:'assigned to'},was={severity:i.severity,urgent_if:i.urgent_if||'',assignee_role:i.assignee_role||''};
+ const what=Object.entries(f).map(([k,v])=>`${lab[k]}: ${was[k]||'none'} → ${v||'none (cleared)'}`).join('\n');
+ if(!confirm(`Update ${n}?\n\n${what}\n\nThe previous values are not kept.\n\nRuns: msm issue update ${shq(String(id))} ${shq(JSON.stringify(f))}`))return;
+ const r=await issueAct(id,'issue-update',Object.assign({id:issueArg(id)},f),n+' updated');if(r.code===0)RD=null;   /* then drawn from what the loop holds; else the edits stay */
+ if(!r.error&&r.code!==0)showOut('output',(r.out||'')+(r.err||''))}
+function issueCtl(i){const mine=i.status==='open'&&i.assignee_role==='operator',lab=mine?'YOUR DECISION, AS AN INSTRUCTION FOR THE LOOP':i.status==='open'?'AN ANSWER, OR A RESOLUTION THAT CLOSES IT':'A RESOLUTION THAT CLOSES IT';
+ if(!S.actions.enabled)return mine?`<label>${lab}</label><div class="ro">${ROmsg()}</div><textarea id="ans-${esc(i.id)}" disabled></textarea>
+ <button class="b p" disabled>answer</button>${!i.assigner_session?'<button class="b" disabled>resolve</button>':''}`:'';
+ if(!manageable(i))return '';
+ return `<div id="ictl"><label>${lab}</label><textarea id="ans-${esc(i.id)}" placeholder="${i.status==='open'?'Required: the answer, for the role that raised it to act on, or the resolution':'Required: the resolution'}"></textarea>
+ ${i.status==='open'?`<button class="b p" ${pend(i.id)?'disabled':''} data-id="${esc(i.id)}" onclick="answerI(this.dataset.id)">answer</button>`:''}<button class="b${i.status==='open'?'':' p'}" ${pend(i.id)?'disabled':''} data-id="${esc(i.id)}" onclick="answerI(this.dataset.id,1)">resolve</button></div>`}
 async function loopCtl(k){const ph=S.loop.phase,act_=S.sessions.filter(x=>x.status==='active'&&x.role!=='operator').length;const m={
  stop:['pause',{reason:'operator'},`Stop the loop?\n\nNo new agents are launched. ${act_?act_+' running agent'+(act_>1?'s':'')+' will finish '+(act_>1?'their':'its')+' work.':'No agents are running.'}\n\nRuns: 10km pause operator`],
  kill:['pause',{reason:'operator',now:1},`Kill the loop now?\n\n${act_?act_+' running agent'+(act_>1?'s':'')+' and '+(act_>1?'their':'its')+' gate runs will be stopped and '+(act_>1?'their sessions':'its session')+' expired. Unfinished work in '+(act_>1?'them':'it')+' is not merged.':'No agents are running; the loop is stopped.'}\n\nRuns: 10km pause --now operator`],
- resume:['resume',{},`Resume the loop from phase ${ph}?\n\nThe next dispatcher pass launches agents again.\n\nRuns: 10km resume`],
+ resume:['resume',{},`Resume the loop from phase ${ph}?\n\nThe next dispatcher pass launches agents again.${backoffNote()}\n\nRuns: 10km resume`],
  dispatch:['dispatch',{},`Run one dispatcher pass now?\n\nIt launches any agents that are due and expires timed-out sessions. run-loop normally does this every DISPATCH_INTERVAL seconds.\n\nRuns: 10km dispatch`],
  start:['start',{},`Start the loop?\n\nStarts run-loop (the dispatcher) if it isn't running, then starts or resumes the loop from phase ${ph}.\n\nRuns: 10km start`]}[k];
  if(m&&confirm(m[2]))await act(m[0],m[1],{stop:'loop stopped',kill:'loop killed',resume:'loop resumed',start:'loop started',dispatch:'dispatcher pass run'}[k])}
@@ -375,16 +474,17 @@ dash(){const L=S.loop,c=curC(),e=openEsc(),N=S.counts;
  const dis=S.actions.enabled?'':` disabled title="${esc(S.actions.reason)}"`;const bl=blocking?'disabled title="Answer the blocking escalation first"':dis;const ctl=L.stopped?`<button class="b p" ${bl} onclick="loopCtl('resume')">resume</button><button class="b" ${bl} onclick="loopCtl('start')" title="Also starts run-loop if it isn't running">start</button>${blocking?'<div class="dim" style="font-size:12px">Resume is refused while a blocking escalation waits for you.</div>':''}`
   :`<button class="b"${dis} onclick="loopCtl('stop')">stop</button><button class="b kill"${dis} onclick="loopCtl('kill')">kill</button>`;
  const ts_=N.task_status||{};
- return `<div class="crumb">DASHBOARD · ${esc(S.root)}</div>${note()}<h1>${head} ${e.length?`${e.length} escalation${e.length>1?'s wait':' waits'} for you.`:'Nothing is waiting for you.'}</h1>
- ${over?`<div class="warn">Dispatcher OVERDUE: last pass ${ago(disp.finished_at)} ago.</div>`:''}${missing?`<div class="ro">${missing} active session${missing>1?'s have':' has'} no folder on this machine, so ${missing>1?'their processes':'its process'} can't be checked, and the dispatcher status may be stale.</div>`:''}
+ return `<div class="crumb">DASHBOARD</div>${note()}<h1>${head} ${e.length?`${e.length} escalation${e.length>1?'s wait':' waits'} for you.`:'Nothing is waiting for you.'}</h1>
+ ${over?`<div class="warn">Dispatcher OVERDUE: last pass ${ago(disp.finished_at)} ago.</div>`:''}${backoffBox(bl)}${missing?`<div class="ro">${missing} active session${missing>1?'s have':' has'} no folder on this machine, so ${missing>1?'their processes':'its process'} can't be checked, and the dispatcher status may be stale.</div>`:''}
  <div class="g"><div class="c s4"><h2>LOOP</h2><div class="big ${L.stopped?stopCls(L):'lime'}" id="loopst">${L.stopped?'stopped':'running'}</div><div class="mono dim" style="margin-bottom:12px">phase ${esc(L.phase)} · cycle ${esc(L.current_cycle)}<br>${disp.finished_at?`dispatcher ${ago(disp.finished_at)} ago (${esc(disp.result||'?')})`:'no dispatcher record on this machine'}</div>${ctl}<button class="b"${dis} onclick="loopCtl('dispatch')">dispatch</button>${S.actions.enabled?'':`<div class="ro">${ROmsg()}</div>`}</div>
  <div class="c s5">${c.id==null?'<h2>CYCLE</h2><p class="dim" style="margin:0">No cycles yet. Start the loop to run the first Planner.</p>':`<h2>${link('cycle',''+c.id,'CYCLE '+c.id)} · ${esc(c.status)} · planned ${dt(c.planned_at)} · ${cycDur(c)}</h2><p style="margin:0 0 10px;font-size:14px;line-height:1.5">${esc(c.headline)}</p>`}${S.cycle_tasks.map(t=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0" data-a="${esc(t.id)}" onclick="go('task',this.dataset.a)"><span class="mono">${esc(t.shortname)}</span><span class="tag ${esc(t.status)}">${esc(t.status)}</span></div>`).join('')}</div>
- <div class="c s3"><h2>TOTALS</h2>${kv({cycles:esc(N.cycles),'tasks accepted':esc((ts_.accepted||0)+' / '+N.tasks),'open backlog':esc(N.backlog_open),audits:esc(N.audits),cost:money(N.cost,N.credits)})}<button class="b" style="margin-top:12px" onclick="go('metrics')">cost and metrics →</button></div></div>
+ <div class="c s3"><h2>TOTALS</h2>${kv({cycles:esc(N.cycles),'tasks accepted':esc((ts_.accepted||0)+' / '+N.tasks),'open backlog':esc(N.backlog_open),cost:money(N.cost,N.credits)})}<button class="b" style="margin-top:12px" onclick="go('metrics')">cost and metrics →</button>${S.features&&S.features.gates?'<button class="b" id="gatesb" onclick="go(\'gates\')">gate failures →</button>':''}</div></div>
  ${e.map(x=>escCard(x)).join('')}${otherEsc().length?`<div class="oesc"><h2>OTHER OPEN ESCALATIONS · ${otherEsc().length}</h2><table id="oesc"><tr><th>id</th><th>title</th><th>from → to</th><th>severity</th></tr>${otherEsc().map(x=>`<tr class="r" tabindex="0" data-a="${esc(x.id)}" onclick="go('issue',this.dataset.a)"><td class="mono">${escHead(x)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(title(x))}</td><td class="mono dim" style="white-space:nowrap">${esc(x.assigner_role)} → ${esc(x.assignee_role)}</td><td><span class="tag ${esc(x.severity)}">${esc(x.severity)}</span></td></tr>`).join('')}</table><div class="cap">Assigned to the loop's own roles; nothing for you to answer.</div></div>`:''}
- ${dashSess()}
+ ${hostBox()}${dashSess()}
  <div class="g"><div class="c s12"><h2>REPOSITORIES</h2>${S.repos.length?'':'<div class="dim">No git repositories found in central/.</div>'}<table style="${S.repos.length?'':'display:none'}"><tr><th>repo</th><th>branch</th><th>state</th><th>commit</th>${thT('when')}<th>message</th></tr>${S.repos.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.branch)}</td><td>${r.dirty?`<span class="tag high">${esc(r.dirty)} changed</span>`:'<span class="tag">clean</span>'}${r.ahead?` <span class="tag">↑${esc(r.ahead)}</span>`:''}${r.behind?` <span class="tag high">↓${esc(r.behind)}</span>`:''}</td><td>${esc(r.commit)}</td><td>${when(r.when)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(r.message)}</td></tr>`).join('')}</table></div></div>`},
 metrics(){const M=get('m:'+MB,'/api/metrics?by='+MB);const N=S.counts;
  return `<div class="crumb">${link('dash','x','DASHBOARD')} / COST AND METRICS</div><h1>${money(N.cost,N.credits)} over ${esc(N.cycles)} cycles and ${esc(N.usage_sessions)} sessions</h1>${N.credits?'<div class="dim" style="margin:-10px 0 14px;font-size:13px">Claude sessions report dollars; Kiro sessions report credits. The two are shown separately and never added together.</div>':''}
+ ${budgetBox()}
  <div class="seg" style="max-width:460px;margin-bottom:14px">${['month','day','hour','cycle'].map(v=>`<button class="b ${MB===v?'on':''}" onclick="setMB('${v}')">per ${v}</button>`).join('')}</div>
  ${M?'':LOADING}<div class="g"><div class="c s7"><h2>TASKS PER ${MB.toUpperCase()}</h2><div id="chTasks" style="height:260px"></div><div class="cap">${MB==='cycle'?'Click a column to open the cycle. ':'By when each task was curated (or finished). '}${M&&M.keys.length>120?'Drag across the chart to zoom. ':''}Source: loop.db tasks</div></div>
  <div class="c s5"><h2>COST BY ROLE</h2><div id="chRole" style="height:260px"></div><div class="cap">Source: .10km/usage.jsonl</div></div></div>
@@ -392,23 +492,36 @@ metrics(){const M=get('m:'+MB,'/api/metrics?by='+MB);const N=S.counts;
  <div class="g"><div class="c s12" id="sess">${sessBlock()}</div></div>`},
 issues(){const f=IF;const T0=['all','escalation','backlog'],types=T0.concat([...new Set(Object.keys(S.counts.issue_status||{}).map(k=>k.slice(0,k.lastIndexOf(':'))))].filter(t=>t&&!T0.includes(t)).sort());const qs=new URLSearchParams({type:f.type,status:f.status,q:f.q,offset:f.off,limit:50});if(f.op==='to')qs.set('assignee_role','operator');if(f.op==='from')qs.set('assigner_role','operator');const R=get('iss:'+qs,'/api/issues?'+qs);
  const fb=(k,v)=>`<button class="b ${f[k]===v?'on':''}" onclick="IF.${k}='${v}';IF.off=0;render()">${v}</button>`;
- return `<div class="crumb">HISTORY / ISSUES</div><h1>${R?`${Number(R.total)} issue${R.total===1?'':'s'}`:'Issues'}</h1>
+ return `<div class="crumb">HISTORY / ISSUES</div><div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap"><h1>${R?`${Number(R.total)} issue${R.total===1?'':'s'}`:'Issues'}</h1>${S.actions.enabled?`<button class="b" id="newiss" ${crSt().enabled?'':`disabled title="${esc(crSt().reason)}"`} onclick="newIssue()">new issue</button>`:''}</div>
  <div class="seg" id="itypes" style="max-width:${types.length>3?'none':'420px'};flex-wrap:wrap;margin-bottom:8px">${types.map(v=>`<button class="b ${f.type===v?'on':''}" data-v="${esc(v)}" onclick="IF.type=this.dataset.v;IF.off=0;render()">${esc(v)}</button>`).join('')}</div><div class="seg" style="max-width:420px;margin-bottom:10px">${['all','open','answered','resolved'].map(v=>fb('status',v)).join('')}</div><div class="seg" style="max-width:420px;margin-bottom:10px">${[['all','all'],['to','to operator'],['from','from operator']].map(([v,l])=>`<button class="b ${(f.op||'all')===v?'on':''}" onclick="IF.op='${v}';IF.off=0;render()">${l}</button>`).join('')}</div>
  <input id="q" placeholder="Search titles, descriptions and resolutions" value="${esc(f.q)}" oninput="clearTimeout(window.__qt);window.__qt=setTimeout(()=>{IF.q=this.value;IF.off=0;render()},300)" style="max-width:520px;margin-bottom:14px">
- ${!R?LOADING:`<table><tr><th>id</th><th>type</th><th>severity</th><th>status</th><th>from → to</th>${thT('created')}<th>title</th></tr>${R.rows.map(i=>`<tr class="r" tabindex="0" data-a="${esc(i.id)}" onclick="go('issue',this.dataset.a)"><td class="mono">${numId(i)?esc(i.id):escId(i)}</td><td>${esc(i.type)}</td><td><span class="tag ${esc(i.severity)}">${esc(i.severity)}</span></td><td>${esc(i.status)}</td><td>${esc(i.assigner_role)} → ${esc(i.assignee_role)}</td><td>${when(i.created_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(title(i))}</td></tr>`).join('')}</table>${pager(R,'IF')}`}`},
+ ${!R?LOADING:`<table><tr><th>id</th><th>type</th><th>severity</th><th>status</th><th>from → to</th>${thT('created')}<th>title</th></tr>${R.rows.map(i=>`<tr class="r" tabindex="0" data-a="${esc(i.id)}" onclick="go('issue',this.dataset.a)"><td class="mono">${numId(i)?esc(i.id):escId(i)}</td><td>${esc(i.type)}</td><td>${manageable(i)&&sevSt().enabled&&numId(i)?sevSel(i):`<span class="tag ${esc(i.severity)}">${esc(i.severity)}</span>`}</td><td>${esc(i.status)}</td><td>${esc(i.assigner_role)} → ${esc(i.assignee_role)}</td><td>${when(i.created_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(title(i))}</td></tr>`).join('')}</table>${pager(R,'IF')}`}`},
 cycles(){const qs=new URLSearchParams({q:CF.q,offset:CF.off,limit:50});const R=get('cyc:'+qs,'/api/cycles?'+qs);
  return `<div class="crumb">HISTORY / CYCLES</div><h1>${R?Number(R.total)+' cycles':'Cycles'}</h1>
  <input id="q" placeholder="Search headlines and reports" value="${esc(CF.q)}" oninput="clearTimeout(window.__qt);window.__qt=setTimeout(()=>{CF.q=this.value;CF.off=0;render()},300)" style="max-width:520px;margin-bottom:14px">
  ${!R?LOADING:`<table><tr><th>id</th><th>status</th>${thT('planned')}<th>duration</th><th>tasks</th><th>cost</th><th>headline</th></tr>${R.rows.map(c=>`<tr class="r" tabindex="0" data-a="${esc(c.id)}" onclick="go('cycle',this.dataset.a)"><td>${esc(c.id)}</td><td>${esc(c.status)}</td><td>${when(c.planned_at)}</td><td class="n">${cycDur(c)}</td><td class="n">${esc(c.ntasks)}</td><td class="n">${c.cost||c.credits?money(c.cost,c.credits):'<span class="dim">—</span>'}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(clip(c.headline,160))}</td></tr>`).join('')}</table>${pager(R,'CF')}`}`},
 sessions(){const f=SF,qs=new URLSearchParams({q:f.q,offset:f.off,limit:50});if(f.role!=='all')qs.set('role',f.role);if(f.status!=='all')qs.set('status',f.status);if(f.closed!=='all')qs.set('closed',f.closed==='closed'?'true':'false');const R=get('ses:'+qs,'/api/sessions?'+qs);
- const fb=(k,v)=>`<button class="b ${f[k]===v?'on':''}" onclick="SF.${k}='${v}';SF.off=0;render()">${v}</button>`,seg=(k,vs)=>`<div class="seg" style="max-width:560px;margin-bottom:8px">${vs.map(v=>fb(k,v)).join('')}</div>`;
+ const fb=(k,v)=>`<button class="b ${f[k]===v?'on':''}" data-v="${esc(v)}" onclick="SF.${k}=this.dataset.v;SF.off=0;render()">${esc(v)}</button>`,seg=(k,vs)=>`<div class="seg" style="max-width:${vs.length>7?'none':'560px'};flex-wrap:wrap;margin-bottom:8px">${vs.map(v=>fb(k,v)).join('')}</div>`;
  return `<div class="crumb">HISTORY / SESSIONS</div><h1>${R?`${Number(R.total)} session${R.total===1?'':'s'}`:'Sessions'}</h1>
- ${seg('role',['all','planner','worker','curator','auditor','operator'])}${seg('status',['all','active','done','expired','cancelled'])}${seg('closed',['all','open','closed'])}
+ ${seg('role',['all',...new Set([...ROLES(),...(f.role!=='all'?[f.role]:[])])])}${seg('status',['all','active','done','expired','cancelled'])}${seg('closed',['all','open','closed'])}
  <input id="q" placeholder="Search session names" value="${esc(f.q)}" oninput="clearTimeout(window.__qt);window.__qt=setTimeout(()=>{SF.q=this.value;SF.off=0;render()},300)" style="max-width:520px;margin-bottom:14px">
  ${!R?LOADING:R.error||!R.rows?`<div class="warn">${esc(R.error||'No answer from the loop.')}</div>`:`${(R.totals||{}).cost_usd!=null||(R.totals||{}).credits!=null?`<div class="dim" style="margin-bottom:10px">Cost of these sessions: ${money(R.totals.cost_usd,R.totals.credits)}</div>`:''}${sessTable(R.rows)}${pager(R,'SF')}`}`},
+cycGates(id){if(!S.features||!S.features.gates)return '';const R=get('g:'+id,'/api/gates?cycle='+id);if(!R||R.unsupported||!R.rows||!R.rows.length)return R&&R.error?`<div class="dim" style="margin-top:18px">Gate failures: ${esc(R.error)}</div>`:'';
+ return `<h2 style="margin-top:18px" id="cgates">FAILED GATE RUNS · ${R.rows.length}</h2>${gateRows(R.rows,'cycle')}<div class="cap"><a href="#/gates" style="color:inherit" onclick="if(event.metaKey||event.ctrlKey)return true;go('gates');return false">every failed gate run →</a></div>`},
+gates(){const N=get('gates:'+GPN,'/api/gates?pages='+GPN),R=N||GSHOWN&&GSHOWN.loop===LOOP&&GSHOWN.r;if(N)GSHOWN={loop:LOOP,r:N};   /* the shown pages, in one request; the last ones meanwhile */
+ const rows=R&&R.rows||[],n=rows.length,last=R;
+ return `<div class="crumb">GATE FAILURES</div><h1>${!R||R.error||R.unsupported?'Gate failures':n?`The latest ${n} failed gate run${n===1?'':'s'}`:'No failed gate runs'}</h1>
+ ${!R?LOADING:R.error||!R.rows?`<div class="warn">${esc(R.error||'No answer from the loop.')}</div>`:R.unsupported?`<div class="ro" id="gno">${esc(R.unsupported)}</div>`
+  :n?`${gateList(rows)}${!last?LOADING:last.error?`<div class="warn">${esc(last.error)}</div>`:last.more?`<button class="b" id="gmore" style="margin-top:12px" onclick="GPN++;render()"${N?'':' disabled'}>load more</button>`:n>=GATES_MAX?`<div class="cap">The latest ${GATES_MAX}.</div>`:''}`:'<div class="dim" id="gnone">None recorded.</div>'}`},
+sessGates(n){if(!S.features||!S.features.gates)return '';const R=get('gs:'+n,'/api/gates?session='+encodeURIComponent(n));if(!R||R.unsupported||!R.rows||!R.rows.length)return R&&R.error?`<div class="dim" style="margin-top:18px">Gate failures: ${esc(R.error)}</div>`:'';
+ return `<div class="g"><div class="c s12"><h2 id="sgates">FAILED GATE RUNS · ${R.rows.length}</h2>${gateRows(R.rows,'session')}</div></div>`},
 cycSessions(id){const R=get('cs:'+id,'/api/sessions?cycle='+id+'&limit=50');if(!R)return LOADING;if(R.error||!R.rows)return `<div class="dim" style="margin-top:18px">Sessions: ${esc(R.error||'no answer from the loop')}</div>`;if(!R.rows.length)return '';
  return `<h2 style="margin-top:18px">SESSIONS · ${Number(R.total)}</h2>${R.totals.cost_usd!=null||R.totals.credits!=null?`<div class="dim" style="margin-bottom:8px">Cost: ${money(R.totals.cost_usd,R.totals.credits)}</div>`:''}${sessTable(R.rows)}`},
-audits(){const R=get('audits','/api/audits');return `<div class="crumb">AUDITS</div><h1>${R?Number(R.length)+' audits':'Audits'}</h1>${!R?LOADING:`<table><tr><th>id</th><th>created</th><th>summary</th></tr>${R.map(a=>`<tr class="r" tabindex="0" data-a="${esc(a.id)}" onclick="go('audit',this.dataset.a)"><td>${esc(a.id)}</td><td>${dt(a.created_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${esc(clip((a.summary||'').replace(/^#.*\n+/,''),160))}</td></tr>`).join('')}</table>`}`},
+schedules(a){const R=get('sch','/api/schedules'),sa=schSt(),on=S.actions.enabled&&sa.enabled,rows=R&&R.rows||[];
+ return `<div class="crumb">SCHEDULES</div><h1>${R&&!R.error&&!R.unsupported?`${rows.length} schedule${rows.length===1?'':'s'}`:'Schedules'}</h1>
+ ${!R?LOADING:R.error?`<div class="warn">${esc(R.error)}</div>`:R.unsupported?`<div class="ro" id="schno">${esc(R.unsupported)}</div>`:`<p class="dim" style="font-size:13px;margin:-8px 0 14px;max-width:80ch">Each schedule runs, at its times (5-field cron expressions, @hourly, @daily, @weekly, @monthly, or @cycles N, in its timezone: UTC when none), its prompt file as an agent session, whose role is the schedule's name. Times are shown in this browser's time zone.</p>
+ ${S.actions.enabled?`${sa.enabled?'':`<div class="ro">${esc(sa.reason)}</div>`}<p id="schnew" style="font-size:14px;margin:0 0 14px">Create a new schedule with an <a href="#/launch" style="color:inherit" onclick="if(event.metaKey||event.ctrlKey)return true;go('launch');return false">operator session</a>.</p>`:''}
+ ${rows.length?`<table id="schtab"><tr><th>schedule</th><th>times</th><th>prompt</th><th>state</th><th>next due</th><th>last run</th><th>its status</th>${on?'<th></th>':''}</tr>${rows.map(r=>schRow(r,a,on)).join('')}</table>`:'<div class="dim" id="schnone" style="margin-top:12px">No schedules in this loop.</div>'}`}`},
 cycle(id){const c=get('c:'+id,'/api/cycle?id='+id);if(!c)return LOADING;if(c.error)return '<h1>No such cycle</h1>';const ts_=c.tasks,cost=c.usage.reduce((a,u)=>a+(u.total_cost_usd||0),0),cred=c.usage.reduce((a,u)=>a+(u.credits||0),0);
  const isCur=c.id===S.loop.current_cycle;const imp=/^Imported from project history/i.test(c.headline||'')&&!c.planner_session;
  return `<div class="crumb">CYCLE ${esc(c.id)} · ${esc(c.status)}${isCur&&S.loop.stopped?' · loop stopped':''}</div><h1 class="hl">${esc(c.headline)}</h1>${imp?'<div class="ro">Imported from the project\'s history before it ran under 10km: it has no sessions, usage or curation of its own.</div>':fsm(['plan','execute','curate'],c.status==='open'?S.loop.phase:'curate')}
@@ -416,27 +529,27 @@ cycle(id){const c=get('c:'+id,'/api/cycle?id='+id);if(!c)return LOADING;if(c.err
  <div class="c s7"><h2>TASKS</h2><table><tr><th>shortname</th><th>status</th><th>session</th><th>time</th></tr>${ts_.map(t=>`<tr class="r" tabindex="0" data-a="${esc(t.id)}" onclick="go('task',this.dataset.a)"><td>${esc(t.shortname)}</td><td><span class="tag ${esc(t.status)}">${esc(t.status)}</span></td><td>${esc(t.session||'—')}</td><td class="n">${t.started_at&&t.done_at?dur(t.started_at,t.done_at):'—'}</td></tr>`).join('')}</table></div>
  ${imp&&!c.usage.length?'':`<div class="c s12"><h2>COST BY SESSION</h2>${c.usage.length?`<div id="chCyc" style="height:${70+30*c.usage.length}px"></div>`:'<div class="dim">No usage recorded.</div>'}</div>`}
  <div class="c s12"><h2>CURATOR'S REPORT</h2><div class="md">${c.report?md(c.report):'<span class="dim">Not curated yet.</span>'}</div></div></div>
- ${V.cycSessions(c.id)}`},
+ ${V.cycSessions(c.id)}${V.cycGates(c.id)}`},
 task(id){const t=get('t:'+id,'/api/task?id='+encodeURIComponent(id));if(!t)return LOADING;if(t.error)return '<h1>No such task</h1>';const end=t.status==='rejected'?'rejected':t.status==='expired'?'expired':'accepted';
  return `<div class="crumb">${link('cycle',''+t.cycle,'CYCLE '+t.cycle)} / TASK ${esc(short(t.id))}</div><h1>${esc(t.shortname)}</h1>${(!t.session&&!t.started_at&&t.status==='accepted'?'<div class="ro">Imported from project history: no session or timings were recorded.</div>':fsm(['waiting','active','done',end],t.status))}
  <div class="g"><div class="c s8"><h2>INSTRUCTIONS</h2><div class="md">${md(t.instructions)}</div><h2 style="margin-top:16px">REPORT</h2><div class="md">${t.report?md(t.report):'<span class="dim">Not written yet.</span>'}</div></div>
  <div class="c s4"><h2>RECORD</h2>${kv({cycle:esc(t.cycle),seq:esc(t.seq),status:esc(t.status),session:link('session',t.session),branch:esc(t.branch),created_at:dt(t.created_at),started_at:dt(t.started_at),done_at:dt(t.done_at),curated_at:dt(t.curated_at)})}</div></div>`},
-session(n){const D=get('s:'+n,'/api/session?name='+encodeURIComponent(n));if(!D)return LOADING;if(D.error)return '<h1>No such session</h1>';const s=D.session,us=D.usage,u=us[us.length-1]||{},task=D.task;const role=s?s.role:(u.role||(/^operator-/.test(n)?'operator':u.role));const op=role==='operator';
+session(n){const D=get('s:'+n,'/api/session?name='+encodeURIComponent(n));if(!D)return LOADING;if(D.error)return '<h1>No such session</h1>';const s=D.session,us=D.usage,u=us[us.length-1]||{},task=D.task;const role=s?s.role:(u.role||(/^operator-/.test(n)?'operator':u.role));const op=role==='operator',SR=FIXED_ROLES.includes(role)?null:get('sch','/api/schedules'),sch=((SR&&SR.rows)||[]).some(r=>r.name===role);
+ /* a schedule's run: its role is its name. Only another role's page reads the schedules: their answer re-renders the page, which an
+    operator session's terminal (moved out of the page and back) needn't go through. */
  const end=u.recorded_at,start=end&&u.duration_ms?new Date(+ts(end)-u.duration_ms):null;
  return `<div class="crumb">SESSION · ${esc(role)}</div><h1>${esc(n)}</h1>${s?(s.closed?`<div class="fsm"><span class="past">active</span><span class="past">${esc(s.status)}</span><span class="now">closed</span></div>`:fsm(['active',s.status==='expired'?'expired':'done'],s.status)):D.cancelled?'<div class="fsm"><span class="past">active</span><span class="now">cancelled</span></div>':'<div class="fsm"><span class="past">record removed</span></div>'}
  ${s&&s.status==='active'&&s.alive===false?'<div class="warn">The process for this session is gone; the Dispatcher will expire it.</div>':''}${s&&s.status==='active'&&s.alive==null&&s.working_directory&&s.handle?'<div class="warn">This session\'s folder is missing on this machine, so its process can\'t be checked.</div>':''}${op?opBlock(n):''}
- <div class="g"><div class="c s4"><h2>RECORD</h2>${kv({role:esc(role),cycle:esc(s?s.cycle:u.cycle),status:s?esc(s.status):D.cancelled?'cancelled':'removed',handle:esc(s&&s.handle||'—'),started:s?dt(s.started_at):start?dt(start)+' <span class="dim">(from usage)</span>':'—',ended:s?(s.ended_at?dt(s.ended_at):'—'):end?dt(end):'—',duration:s?sDur(s):'—',closed:s?(s.closed?'yes: history':'no'):'record removed',task:task?link('task',task.id,task.shortname):'—'})}
+ <div class="g"><div class="c s4"><h2>RECORD</h2>${kv({role:esc(role),cycle:esc(s?s.cycle:u.cycle),status:s?esc(s.status):D.cancelled?'cancelled':'removed',handle:esc(s&&s.handle||'—'),started:s?dt(s.started_at):start?dt(start)+' <span class="dim">(from usage)</span>':'—',ended:s?(s.ended_at?dt(s.ended_at):'—'):end?dt(end):'—',duration:s?sDur(s):'—',closed:s?(s.closed?'yes: history':'no'):'record removed',task:task?link('task',task.id,task.shortname):'—',...(sch?{schedule:link('schedules',role)}:{})})}
  <h2 style="margin-top:14px">USAGE</h2>${us.length?kvs(runSums(us)):s&&s.closed&&(s.cost_usd!=null||s.credits!=null)?kv({cost:money(s.cost_usd,s.credits)}):'<div class="dim">Not recorded yet.</div>'}
  <h2 style="margin-top:14px">WORKING DIRECTORY</h2><div class="mono" style="word-break:break-all">${esc(s&&s.working_directory||'—')}</div></div>
- ${D.kind==='interactive'?'<div class="c s8"><h2>AGENT OUTPUT</h2><div class="dim">This agent runs on a terminal: its output is in the terminal above (terminal.log), not in agent.log.</div></div></div>':`<div class="c s8"><h2>AGENT.LOG ${s&&s.status==='active'?'· live':''}</h2><div class="log ev" id="alog">loading…</div></div></div>`}`},
+ ${D.kind==='interactive'?'<div class="c s8"><h2>AGENT OUTPUT</h2><div class="dim">This agent runs on a terminal: its output is in the terminal above (terminal.log), not in agent.log.</div></div></div>':`<div class="c s8"><h2>AGENT.LOG ${s&&s.status==='active'?'· live':''}</h2><div class="log ev" id="alog">${LOGH[LOOP+'|'+n]||'loading…'}</div></div></div>`}
+ ${V.sessGates(n)}`},
 issue(id){id=String(id).replace(/^issue(?=\d+$)/,'');const i=get('i:'+id,'/api/issue?id='+encodeURIComponent(id));if(!i)return LOADING;if(i.error)return '<h1>No such issue</h1>';
  return `<div class="crumb">${esc(String(i.type||'').toUpperCase())} ${escHead(i)} · ${esc(i.assigner_role)} → ${esc(i.assignee_role)}</div><h1>${esc(title(i))}</h1>${fsm(['open','answered','resolved'],i.status)}
  <div class="g"><div class="c s8"><h2>DESCRIPTION</h2><div class="md">${md(i.description)}</div>${i.resolution?`<h2 style="margin-top:16px">RESOLUTION</h2><div class="md">${md(i.resolution)}</div>`:''}</div>
- <div class="c s4"><h2>RECORD</h2>${kv({id:numId(i)?esc(i.id):esc(short(i.id)),severity:`<span class="tag ${esc(i.severity)}">${esc(i.severity)}</span>`,urgent_if:esc(i.urgent_if),assigner:link('session',i.assigner_session),created_at:dt(i.created_at)+' · '+ago(i.created_at)+' ago',answered_at:dt(i.answered_at),resolved_at:dt(i.resolved_at),branch:esc(i.branch)})}</div></div>
- ${i.status==='open'&&i.assignee_role==='operator'?`<label>YOUR DECISION, AS AN INSTRUCTION FOR THE LOOP</label>${S.actions.enabled?'':`<div class="ro">${ROmsg()}</div>`}<textarea id="ans-${esc(i.id)}" ${S.actions.enabled?'':'disabled'}></textarea>
- <button class="b p" ${S.actions.enabled?'':'disabled'} data-id="${esc(i.id)}" onclick="answerI(this.dataset.id)">answer</button>${!i.assigner_session?`<button class="b"${S.actions.enabled?'':' disabled'} data-id="${esc(i.id)}" onclick="answerI(this.dataset.id,1)">resolve</button>`:''}`:''}`},
-audit(id){const a=get('a:'+id,'/api/audit?id='+id);if(!a)return LOADING;if(a.error)return '<h1>No such audit</h1>';let p={};try{p=JSON.parse(a.period)}catch(e){}
- return `<div class="crumb">${link('audits','x','AUDITS')} / AUDIT ${esc(a.id)} · ${dt(a.created_at)}</div>${kv({period:dt(p.from)+' → '+dt(p.to)})}<div class="md" style="margin-top:12px">${md(a.summary)}</div>`},
+ <div class="c s4" id="irec"><h2>RECORD</h2>${issueRecord(i)}</div></div>
+ ${issueCtl(i)}${S.actions.enabled?`<div style="margin-top:14px"><button class="b" id="followup" data-id="${esc(i.id)}" ${crSt().enabled?'':`disabled title="${esc(crSt().reason)}"`} onclick="newIssue({description:'Follow-up to '+issueName(this.dataset.id)+': '})">follow up</button></div>`:''}`},
 goals(){const d=get('docs','/api/docs');if(!d)return LOADING;return `<div class="crumb">central/loop</div><div class="g"><div class="c s6"><div class="md">${md(d.GOALS)}</div></div><div class="c s6"><div class="md">${md(d.PLAN)}</div></div><div class="c s12"><div class="md">${md(d.LEARNINGS)}</div></div></div>`},
 status(){const R=STATUS_R,G=R&&R.status,txt=R?(R.out||'')+((R.err||R.error)?(R.out?'\n':'')+(R.err||R.error):''):'';
  return `<div class="crumb">${G?'10km status --json':'10km status'}</div><h1>Status report${G&&G.project?' · '+esc(G.project):''}</h1><button class="b" id="stbtn" onclick="refreshStatus()"${STATUS_BUSY?' disabled':''}>refresh</button> <span class="mono dim" id="stat">${STATUS_BUSY&&R?'refreshing…':G&&G.generated_at?'as of '+dt(G.generated_at):STATUS_AT?'as of '+hm(STATUS_AT):''}</span>
@@ -447,14 +560,217 @@ launch(){const it=LK==='term',se=it?TT():sessSt();return `<div class="crumb">LAU
  ${it?'':`<label>INSTRUCTIONS (required)</label><textarea id="msg" oninput="lc()" placeholder="e.g. Merge origin/main into the loop branch, commit, then mark the session done"${se.enabled?'':' disabled'}></textarea>`}
  <div class="cmd" id="lcmd"></div><button class="b p" id="lb" onclick="doLaunch()"${se.enabled?'':` disabled title="${esc(se.reason)}"`}>${it?'start':'launch'}</button><button class="b" onclick="go('dash')">back</button>
  <p class="dim" style="font-size:13px" id="lnote">${it?"Creates the session (a worktree of every repo on its own branch) and runs your agent (OPERATOR_AGENT) interactively, with its permission checks off, on a terminal held in the background. You talk with it in the terminal on the session's page; closing the browser doesn't stop it, and its page replays what happened when you come back.":"Creates the session (a worktree of every repo on its own branch) and runs your agent (OPERATOR_AGENT) on these instructions, unattended and with its permission checks off, in the background: closing the browser doesn't stop it. Watch it on the session's page; stop it or cancel it there."}</p></div>`},
+newissue(){if(!NI)NI=niBlank();const cr=crSt(),on=S.actions.enabled&&cr.enabled,dis=on&&!pend('new')?'':' disabled';
+ const R=get('sch','/api/schedules'),sch=(R&&R.rows||[]).map(r=>r.name),who=[...new Set(['planner','curator'].concat(sch,[NI.assignee]))].filter(Boolean);
+ const types=[...new Set(['backlog','escalation'].concat(Object.keys(S.counts.issue_status||{}).map(k=>k.slice(0,k.lastIndexOf(':')))))].filter(Boolean);
+ return `<div class="crumb">ISSUES / NEW</div><h1>New issue</h1><div style="max-width:620px" id="niform">${on?'':`<div class="ro" id="niro">${esc(S.actions.enabled?cr.reason:S.actions.reason||'Read-only.')}</div>`}
+ <label>TYPE: BACKLOG, ESCALATION OR ANY LABEL</label><input id="ni-type" list="ni-types" maxlength="64" value="${esc(NI.type)}" oninput="NI.type=this.value"${dis}><datalist id="ni-types">${types.map(t=>`<option value="${esc(t)}">`).join('')}</datalist>
+ <label>FOR</label><select id="ni-who" onchange="NI.assignee=this.value"${dis}>${who.map(w=>`<option value="${esc(w)}" ${w===NI.assignee?'selected':''}>${esc(w)}${sch.includes(w)?' (schedule)':''}</option>`).join('')}</select>
+ <label>SEVERITY</label><select id="ni-sev" onchange="NI.severity=this.value"${dis}>${SEVS.map(v=>`<option value="${v}" ${v===NI.severity?'selected':''}>${v}</option>`).join('')}</select>
+ <label>TITLE (REQUIRED)</label><input id="ni-title" maxlength="300" value="${esc(NI.title)}" oninput="NI.title=this.value"${dis}>
+ <label>DESCRIPTION</label><textarea id="ni-desc" maxlength="20000" oninput="NI.description=this.value"${dis}>${esc(NI.description)}</textarea>
+ <label>URGENT IF (OPTIONAL: WHEN IT BECOMES URGENT)</label><input id="ni-urgent" maxlength="2000" value="${esc(NI.urgent_if)}" oninput="NI.urgent_if=this.value"${dis}>
+ <div style="margin-top:14px"><button class="b p" id="ni-go" onclick="niSave()"${dis}>create</button><button class="b" onclick="NI=null;go('issues')">cancel</button></div>
+ <p class="dim" style="font-size:13px">Runs <span class="mono">msm issue create</span> as the operator. An issue can't be deleted, only resolved.</p></div>`},
+search(q){return searchPage(q)},
 settings(){return `<div class="crumb">SETTINGS</div><h1>Appearance</h1><h2>LIGHT THEMES</h2><div class="tgrid">${Object.entries(TH.light).map(([k,p])=>tcard(k,p)).join('')}</div>
  <h2>DARK THEMES</h2><div class="tgrid">${Object.entries(TH.dark).map(([k,p])=>tcard(k,p)).join('')}</div>
  <h2>GENERAL</h2><div class="setrow"><div>Follow system appearance</div><button class="b" onclick="autoTheme()">use system</button></div>
  <div class="setrow"><div>Refresh interval</div><select style="width:120px" onchange="setRefresh(+this.value)">${[5,10,30,60].map(v=>`<option value="${v}" ${v===REF?'selected':''}>${v} s</option>`).join('')}</select></div>
+ <div class="setrow" id="nrow"><div>Desktop notifications</div><span><span class="mono" id="nstate">${esc(nState())}</span> <button class="b" id="ntog" style="margin:0 0 0 10px" onclick="setNotify(!NOTIFY)"${'Notification' in window?'':' disabled'}>${NOTIFY?'turn off':'turn on'}</button></span></div>
  <div class="setrow"><div>Actions</div><span class="mono">${S.actions.enabled?'enabled':esc(S.actions.reason)}</span></div>
  <div class="setrow"><div>Sessions</div><span class="mono">${sessSt().enabled?'enabled':esc(sessSt().reason)}</span></div>
  <h2 style="margin-top:18px">VERSIONS</h2><div class="setrow" id="about"><div>mtv</div><span class="mono">${esc(S.version)}</span></div>
  ${loopRows()}`}};
+/* Search (the sidebar's box, #/search/<q>): the shown loop's issues, sessions and cycles matching q, the first SEARCH_N of
+   each kind, each by its read tool's own q (issues.list: title, description, resolution; sessions.search: the session's name;
+   cycles.list: headline or report), so the loop's server does the matching. A kind is {k, h, url, cols, row, all}: another
+   kind, or another way to match one, is another entry. */
+const SEARCH_N=10;let GS_T=null;
+function hl(t,q){t=String(t??'');q=String(q||'');if(!q)return esc(t);let o='',i=0;   /* text with q marked (case-insensitive, at its own positions), escaped */
+ for(const m of t.matchAll(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu'))){o+=esc(t.slice(i,m.index))+'<mark>'+esc(m[0])+'</mark>';i=m.index+m[0].length}return o+esc(t.slice(i))}
+const SEARCH_KINDS=[
+ {k:'issues',h:'ISSUES',url:q=>'/api/issues?'+new URLSearchParams({q,offset:0,limit:SEARCH_N}),cols:'<th>id</th><th>type</th><th>status</th><th>title</th>',
+  row:(i,q)=>`<tr class="r" tabindex="0" data-a="${esc(i.id)}" onclick="go('issue',this.dataset.a)"><td class="mono">${numId(i)?esc(i.id):escId(i)}</td><td>${esc(i.type)}</td><td><span class="tag ${esc(i.severity)}">${esc(i.severity)}</span> ${esc(i.status)}</td><td style="font-family:var(--page-sans);white-space:normal">${hl(title(i),q)}</td></tr>`,
+  all:q=>{IF={type:'all',status:'all',op:'all',q,off:0};go('issues')}},
+ {k:'sessions',h:'SESSIONS',url:q=>'/api/sessions?'+new URLSearchParams({q,offset:0,limit:SEARCH_N}),cols:'<th>session</th><th>role</th><th>cycle</th><th>status</th><th>started</th>',
+  row:(x,q)=>`<tr class="r" tabindex="0" data-name="${esc(x.name)}" onclick="go('session',this.dataset.name)"><td>${hl(x.name,q)}</td><td>${esc(x.role)}</td><td>${esc(String(x.cycle??'—'))}</td><td>${esc(x.status)}</td><td>${dt(x.started_at)}</td></tr>`,
+  all:q=>{SF={role:'all',status:'all',closed:'all',q,off:0};go('sessions')}},
+ {k:'cycles',h:'CYCLES',url:q=>'/api/cycles?'+new URLSearchParams({q,offset:0,limit:SEARCH_N}),cols:'<th>id</th><th>status</th><th>planned</th><th>headline</th>',
+  row:(c,q)=>`<tr class="r" tabindex="0" data-a="${esc(c.id)}" onclick="go('cycle',this.dataset.a)"><td>${esc(c.id)}</td><td>${esc(c.status)}</td><td>${dt(c.planned_at)}</td><td style="font-family:var(--page-sans);white-space:normal">${hl(clip(c.headline,200),q)}</td></tr>`,
+  all:q=>{CF={q,off:0};go('cycles')}}];
+function gsInput(v){clearTimeout(GS_T);GS_T=setTimeout(()=>gsGo(v),300)}
+/* Show the results for v: on the search page already, in place of the last (no history entry per keystroke). */
+function gsGo(v){const q=String(v||'').trim()||null;if(view==='search'){if(String(arg??'')===String(q??''))return;history.replaceState(null,'',hashOf('search',q));go('search',q,true)}else if(q)go('search',q)}
+function gsAll(k,q){const K=SEARCH_KINDS.find(x=>x.k===k);if(K)K.all(q)}
+function searchPage(q){q=q==null?'':String(q);const el=$('#gsearch');if(el&&document.activeElement!==el&&el.value!==q)el.value=q;
+ if(!q.trim())return `<div class="crumb">SEARCH</div><h1>Search</h1><div class="dim" id="srnone">Type in the search box, under <i>+ launch session</i>, to search this loop's issues, sessions and cycles.</div>`;
+ return `<div class="crumb">SEARCH</div><h1>Results for “${esc(q)}”</h1>`+SEARCH_KINDS.map(K=>{const R=get('sr:'+K.k+':'+q,K.url(q));
+  const body=!R?LOADING:R.error||!R.rows?`<div class="warn">${esc(R.error||'No answer from the loop.')}</div>`:!R.rows.length?'<div class="dim">No matches.</div>'
+   :`<table>${'<tr>'+K.cols+'</tr>'}${R.rows.map(x=>K.row(x,q)).join('')}</table>${Number(R.total)>R.rows.length?`<button class="b" style="margin-top:10px" data-k="${K.k}" data-q="${esc(q)}" onclick="gsAll(this.dataset.k,this.dataset.q)">all ${Number(R.total)} matching ${K.k} →</button>`:''}`;
+  return `<div class="g"><div class="c s12" id="sr-${K.k}"><h2>${K.h}${R&&R.rows?' · '+Number(R.total):''}</h2>${body}</div></div>`}).join('')}
+/* The budget, on Cost and metrics: status.get's (10km 0.2+: total, spent, unit, valid; read only when the loop's spend has
+   changed, as status.get is slow), with the rate of spend from metrics.buckets in the budget's unit (credits or dollars,
+   never added): per cycle over the last BUD_CYCLES closed cycles with spend, and per day over the last 24 hours and 7 days
+   (hour buckets from 7 days ago, the window cut to the loop's age), and when the budget runs out at the 7 days' rate (else
+   the 24 hours'). Read-only. */
+const BUD_CYCLES=5,HOUR=3600,DAY=86400;let BUD={no:{}};   /* BUD.no: loops without status.get, per page load (a loop upgraded since shows its budget after a reload) */
+function budStatus(){const k=LOOP+'|'+S.counts.cost+'|'+S.counts.credits,lp=LOOP;if(BUD.no[LOOP])return BUD.no[LOOP];
+ if(BUD.k!==k&&!BUD.busy){BUD.busy=true;BUD.k=k;const redo=()=>{const el=$('#budget'),f=$('#bud-total');if(el&&view==='metrics'&&!(f&&f.value&&document.activeElement===f))el.outerHTML=budgetBox()};   /* not under a total being typed */
+  api('/api/status').then(d=>{BUD.busy=false;if(d&&!d.status&&!d.error&&!(d.err&&d.code===null))BUD.no[lp]=d;   /* no status.get (its text fallback is slow): not asked again */
+   if(lp===LOOP){BUD.d=d;BUD.dk=k}else if(BUD.k===k)BUD.k=null;   /* another loop shown meanwhile: asked again on coming back */
+   redo()}).catch(()=>{BUD.busy=false;BUD.k=null})}
+ return BUD.dk&&BUD.dk.split('|')[0]===LOOP?BUD.d:null}
+/* B: status.get's budget; cyc, hr: metrics.buckets by cycle and by hour; o: {now, first: the loop's first activity (epoch s),
+   open: the current cycle while it is open}. Rates are per day; eta in seconds (0: reached), null without enough data. */
+function budgetCalc(B,cyc,hr,o){const f=B.unit==='dollars'?'cost':'credits',v=b=>Number((b||{})[f])||0,total=Number(B.total)||0,spent=Number(B.spent)||0;
+ const cs=cyc&&cyc.keys?cyc.keys.map((k,i)=>[k,v(cyc.buckets[i])]).filter(([k,x])=>k!==o.open&&x>0).slice(-BUD_CYCLES):[];
+ const perCycle=cs.length?cs.reduce((a,[,x])=>a+x,0)/cs.length:null,h0=Math.floor(o.now/HOUR)*HOUR;
+ const sum=since=>hr&&hr.keys?hr.keys.reduce((a,k,i)=>k>=since?a+v(hr.buckets[i]):a,0):null;
+ const span=t=>o.now-Math.max(t,o.first!=null?o.first:t),rate=(s,t)=>s==null||span(t)<HOUR?null:s/span(t)*DAY;   /* from t (or the loop's start) to now */
+ const d0=h0-23*HOUR,w0=h0-(7*24-1)*HOUR,day=sum(d0),week=sum(w0),r24=rate(day,d0),r7=rate(week,w0),r=r7||r24,left=Math.max(0,total-spent);
+ return {unit:B.unit,total,spent,left,percent:total?spent/total*100:null,perCycle,cycles:cs.length,cyclesLeft:perCycle?left/perCycle:null,
+  day,week,r24,r7,rateFrom:r7?'7d':r24?'24h':null,eta:spent>=total?0:r>0?left/r*DAY:null}}
+function budAmt(x,unit){return x==null?'—':unit==='dollars'?'$'+Number(x).toFixed(2):(Math.round(Number(x)*10)/10).toLocaleString()+' '+esc(unit||'')}
+function budgetBox(){const R=budStatus(),G=R&&R.status,B=G&&G.budget,box=(b,ctl)=>`<div class="g" id="budget"><div class="c s12"><h2>BUDGET</h2>${b}${ctl?budCtl(B):''}</div></div>`,set=S.actions.enabled&&budSt().enabled;
+ if(!R)return box('<div class="dim">reading the budget…</div>');
+ if(!G)return box(R.error||R.err&&R.code===null?`<div class="warn">${esc(R.error||R.err)}</div>`:R.note?`<div class="dim" id="budno">${esc(R.note)}</div>`:`<div class="dim" id="budno">This loop's 10km doesn't report its budget (status.get): it needs a 10km update.</div>`);
+ if(B==null)return box(`<div class="dim" id="budno">No budget: the loop spends without a cap. ${set?'Set one below.':'Set one with <span class="mono">10km config set budget.total N</span>.'}</div>`,1);
+ if(!B.valid)return box(`<div class="amber" id="budno">${esc(B.error||'The budget is not valid')} <span class="dim">(from ${esc(B.source||'?')}; not checked)</span></div>`,1);
+ const now=Date.now()/1000,c=S.cycle||{},from=Math.floor(now/HOUR)*HOUR-7*DAY;
+ const cyc=get('m:cycle','/api/metrics?by=cycle'),hr=get('bud:h','/api/metrics?by=hour&from='+from);
+ const X=budgetCalc(B,cyc,hr,{now,first:Math.min(S.first_session_at||Infinity,S.first_at||Infinity)<Infinity?Math.min(S.first_session_at||Infinity,S.first_at||Infinity):null,open:c.status==='open'?c.id:null}),u=X.unit,a=x=>budAmt(x,u);
+ const bad=x=>x&&!x.keys?`<span class="amber">${esc(x.error||'No answer from the loop.')}</span>`:null,hErr=bad(hr);
+ const per=(s,r)=>s==null?hErr||'…':r==null?a(s)+' <span class="dim">(not enough data for a rate)</span>':`${a(s)} · ${a(r)} a day`;
+ const eta=X.eta===0?'<span class="red">reached</span>':X.eta==null?`<span class="dim">not enough data${hr&&!X.week?': nothing spent in the last 7 days':''}</span>`
+  :`in about ${secs(X.eta)}, ${dt(now+X.eta)} <span class="dim">(at the last ${X.rateFrom==='7d'?'7 days\'':'24 hours\''} rate${S.loop.stopped?'; the loop is stopped':''})</span>`;
+ return box(`<div class="big" id="budspent">${a(X.spent)} <span class="dim" style="font-size:20px">of ${a(X.total)}</span></div>
+  <div class="bar"><i class="${X.spent>=X.total?'over':''}" style="width:${Math.min(100,Math.max(0,X.percent||0)).toFixed(1)}%"></i></div>
+  ${kv({spent:esc(Math.round(X.percent||0)+'%'),left:a(X.left),'per cycle':X.perCycle==null?bad(cyc)||(cyc?'<span class="dim">no closed cycle with spend yet</span>':'…'):`${a(X.perCycle)} <span class="dim">(the last ${X.cycles} closed cycle${X.cycles===1?'':'s'} with spend)</span>`,
+   'last 24 hours':per(X.day,X.r24),'last 7 days':per(X.week,X.r7),'runs out':eta,...(X.cyclesLeft!=null&&X.eta!==0?{'cycles left':'about '+esc(String(Math.floor(X.cyclesLeft)))+' <span class="dim">at the per-cycle rate</span>'}:{})})}
+  ${B.dollars_not_counted?'<div class="cap">Some runs report credits: only credits count, and dollars are not counted.</div>':''}<div class="cap">From 10km status (budget.total, from ${esc(B.source||'?')}) and the usage log. ${set?'Change it below':'Read-only: change it with <span class="mono">10km config set budget.total N</span>'}.</div>`,1)}
+/* Setting the budget (budget.set, M119: `10km config set budget.total <n>`): with actions on, a number above 0, asked first;
+   then the budget is read again. Off, with the reason, on a loop whose server lacks the tool. */
+const budSt=()=>S.actions.budget||{enabled:false,reason:S.actions.reason||'Read-only.'};
+function budCtl(B){if(!S.actions.enabled)return '';const st=budSt(),u=B&&B.valid&&B.unit?B.unit:null,dis=st.enabled&&!BUD.setting?'':' disabled';
+ return `<div id="budset" style="margin-top:14px"><label for="bud-total">NEW TOTAL${u?', IN '+esc(u.toUpperCase()):''}</label><div style="display:flex;gap:8px;align-items:center;max-width:420px">
+  <input id="bud-total" data-loop="${esc(LOOP)}" type="number" min="0" step="any" inputmode="decimal" placeholder="${B&&B.valid&&B.total!=null?esc(String(B.total)):'a number above 0'}"${dis} onkeydown="if(event.key==='Enter')budSet()">
+  <button class="b p" id="bud-go" style="margin:0;white-space:nowrap" onclick="budSet()"${dis}${st.enabled?'':` title="${esc(st.reason)}"`}>set budget</button></div>${st.enabled?'':`<div class="ro" id="budro">${esc(st.reason)}</div>`}</div>`}
+/* A number as the server passes it on (actions.budget_arg): JSON's integers as they are, other numbers as Python's repr. */
+function pyNum(v){if(Number.isInteger(v)&&Math.abs(v)<1e21)return String(v);const a=Math.abs(v);
+ return a!==0&&a<1e-4?v.toExponential().replace(/e([+-])(\d)$/,'e$10$2'):String(v)}
+async function budSet(){if(BUD.setting||!budSt().enabled)return;const el=$('#bud-total'),raw=el?el.value.trim():'',v=Number(raw);
+ if(!raw||!isFinite(v)||v<=0){toast('The budget is a number above 0');return}
+ const G=BUD.d&&BUD.d.status,B=G&&G.budget,u=B&&B.valid?B.unit:null,was=B==null?'none':B.valid?budAmt(B.total,u):'not valid';
+ const nm=((LOOPS||[]).find(l=>l.id===LOOP)||{}).name||S.name||LOOP;
+ if(!confirm(`Set the budget of ${nm} to ${u?budAmt(v,u):String(v)}?\n\nThe Dispatcher stops the loop when spend reaches it. The previous total (${was}) is not kept: set it again to change it back.\n\nRuns: 10km config set budget.total ${pyNum(v)}`))return;
+ const lp=LOOP;BUD.setting=true;const g=$('#bud-go');if(g)g.disabled=true;let r;try{r=await act('budget-set',{total:v},'budget set to '+pyNum(v))}finally{BUD.setting=false}if(LOOP!==lp)return;
+ if(!r.error&&r.code===0){BUD.k=null;const b=$('#budget');if(b&&view==='metrics')b.outerHTML=budgetBox()}else{if(!r.error)showOut('output',(r.out||'')+(r.err||''));const b=$('#budget');if(b&&view==='metrics')b.outerHTML=budgetBox()}}
+/* Launch backoff (loop.live's launch_backoff, M118: the roles with strikes in a row, as the Dispatcher counts them, R401):
+   each role's strikes of the limit and, while its launches are held, until when and how long is left. A loop stopped at the
+   strike limit has its reason as the stop reason, and the banner's resume; resume ends every streak. On a 10km without it,
+   nothing. */
+const backoffOf=()=>Array.isArray(S.launch_backoff)?S.launch_backoff:null;
+const struckOut=L=>!!(L&&L.stopped&&/^launch backoff\b/i.test(L.reason||''));
+function backoffBox(bl){const B=backoffOf(),L=S.loop||{},out=struckOut(L);if(!B||!B.length&&!out)return '';const now=Date.now();
+ const row=x=>{const held=x.held_until&&ts(x.held_until)>now,at=x.limit!=null&&Number(x.strikes)>=Number(x.limit);
+  return `<span class="bo${at?' red':''}" data-role="${esc(x.role)}"><b>${esc(x.role)}</b>: ${esc(x.strikes)}${x.limit!=null?' of '+esc(x.limit):''} strike${Number(x.strikes)===1&&x.limit==null?'':'s'}${x.limit==null?' (no limit)':''}${held?`, held until ${hm(x.held_until)} (<span class="rt" data-k="left" data-a="${esc(x.held_until)}">${left(x.held_until)}</span> left)`:', not held'}</span>`};
+ return `<div class="warn" id="backoff"><b>LAUNCH BACKOFF</b> · ${B.length?B.map(row).join(''):'<span class="bo">no strikes now</span>'}${out?`<div id="bostop" style="margin-top:6px">The Dispatcher stopped the loop at the strike limit. Resume ends every role's streak.</div>${S.actions.enabled?`<button class="b p" id="boresume" ${bl} onclick="loopCtl('resume')">resume</button>`:`<div class="ro" style="margin:6px 0 0">${ROmsg()}</div>`}`:''}</div>`}
+function backoffNote(){const B=backoffOf();return B&&B.length?`\n\nIt also ends every role's streak of launch strikes (${B.map(x=>x.role+': '+x.strikes).join(', ')}): held roles launch again.`:struckOut(S.loop)?"\n\nIt also ends every role's streak of launch strikes.":''}
+/* Failed gate runs (gates.failures, M120): when, session, cycle, repo, command, exit status or killed, how long it took, and
+   the end of its log (plain text from 10km: shown escaped, in a <pre>). The Gate failures page (#/gates) lists them
+   compactly, without logs, GATES_PAGE more at each load more (GPN pages, read in one request); a cycle's and a session's page show their own with
+   their logs (gateRows, without the column of the page's own cycle or session). */
+const GATES_PAGE=20,GATES_MAX=200;let GPN=1,GSHOWN=null;   /* GPN pages shown, at most GATES_MAX runs */
+const gWhen=r=>r.ended_at?when(r.ended_at):r.started_at?when(r.started_at)+' <span class="dim">(started)</span>':'—';
+const gRes=r=>r.killed?`<span class="tag expired">killed (${esc(r.rc)})</span>`:`<span class="tag high">exit ${esc(r.rc)}</span>`;
+const gCyc=r=>r.cycle!=null?link('cycle',String(r.cycle),'cycle '+r.cycle):'—',gSes=r=>r.session?link('session',r.session):'—';
+function gateList(rows){return `<table id="gtab"><tr>${thT('when')}<th>cycle</th><th>session</th><th>repo</th><th>command</th><th>result</th></tr>${rows.map(r=>`<tr class="gl"><td>${gWhen(r)}</td><td>${gCyc(r)}</td><td>${gSes(r)}</td><td>${esc(r.repo||'—')}</td><td class="mono">${esc(r.command||'—')}</td><td>${gRes(r)}</td></tr>`).join('')}</table>`}
+function gateRows(rows,hide){const n=hide?6:7;
+ return `<table class="gtab"><tr>${thT('when')}${hide==='session'?'':'<th>session</th>'}${hide==='cycle'?'':'<th>cycle</th>'}<th>repo</th><th>command</th><th>result</th><th>took</th></tr>${rows.map(r=>`<tr class="gr"><td>${gWhen(r)}</td>${hide==='session'?'':`<td>${gSes(r)}</td>`}${hide==='cycle'?'':`<td>${gCyc(r)}</td>`}<td>${esc(r.repo||'—')}</td><td class="mono">${esc(r.command||'—')}</td><td>${gRes(r)}</td><td class="n">${r.secs!=null?secs(Number(r.secs)):'—'}</td></tr>
+  <tr class="glog"><td colspan="${n}">${r.log_tail==null?'<span class="dim">Its log is gone.</span>':`<pre class="gtail">${r.log_truncated?'<span class="dim">… </span>':''}${esc(r.log_tail)}</pre>`}</td></tr>`).join('')}</table>`}
+/* The host monitor (host.stats, M121): the loop's host's CPU % (from its cpu counters, once two readings give it) or else
+   its CPU load against its CPUs, memory used and available, and the disk
+   free on the loop root's file system, graphed since this page opened: the points are kept in the browser, per loop, at most
+   HOST_MAX, read at most every HOST_EVERY seconds per loop with the live view's refresh, only while the dashboard is shown
+   and the page is visible. The disk is low
+   (amber) under DISK_LOW of its size or under DISK_LOW_BYTES free. On a 10km without host.stats, nothing. */
+const HOST_EVERY=15,HOST_MAX=240,DISK_LOW=0.10,DISK_LOW_BYTES=5e9;let HOST={},HOSTERR={},HOST_AT={},HOST_BUSY={};   /* per loop: when it was last read, and its request in flight */
+/* A reading of the shown loop's host: on the dashboard, while the page is visible, at most every HOST_EVERY s (force: now). */
+function hostPoll(force){if(!S||!S.features||!S.features.host||view!=='dash'||document.hidden)return Promise.resolve();if(HOST_BUSY[LOOP])return HOST_BUSY[LOOP];
+ if(!force&&Date.now()-(HOST_AT[LOOP]||0)<HOST_EVERY*1000)return Promise.resolve();const lp=LOOP;HOST_AT[lp]=Date.now();
+ return HOST_BUSY[lp]=api('/api/host').then(d=>{if(!d||d.unsupported||d.error||typeof d!=='object')HOSTERR[lp]=d&&(d.unsupported||d.error)||'No answer from the loop.';else{delete HOSTERR[lp];hostAdd(lp,d)}},
+  e=>{HOSTERR[lp]=String(e&&e.message||e)}).finally(()=>{delete HOST_BUSY[lp];if(lp===LOOP&&view==='dash')hostRedraw()})}
+/* CPU % between two readings of a loop's host (host.stats' cpu, {busy, total}: cumulative CPU time; null on macOS or
+   when unknown, absent on an older 10km): the busy time's share of the time between them; null when either lacks the
+   counters or they went back or stood still (a reset), so that point is skipped. */
+function cpuPct(a,b){const A=a&&a.cpu,B=b&&b.cpu;if(!A||!B||!num(A.busy)||!num(A.total)||!num(B.busy)||!num(B.total))return null;
+ const db=B.busy-A.busy,dt=B.total-A.total;return dt>0&&db>=0?Math.min(100,db/dt*100):null}
+function hostAdd(id,d){const P=HOST[id]=HOST[id]||[],t=typeof d.at==='number'&&isFinite(d.at)?d.at:Date.now()/1000;
+ if(P.length&&P[P.length-1].at>=t)return;const prev=P[P.length-1];P.push(Object.assign({},d,{at:t,cpu_pct:prev&&t-prev.at<=4*HOST_EVERY?cpuPct(prev,d):null}));   /* not across a pause */if(P.length>HOST_MAX)P.splice(0,P.length-HOST_MAX)}
+const num=v=>typeof v==='number'&&isFinite(v);
+/* Memory and disk in binary units, as host monitors give them: GiB, TiB from 1 TiB. */
+const gib=b=>num(b)?b>=2**40?(b/2**40).toFixed(2)+' TiB':(b/2**30).toFixed(b>=100*2**30?0:1)+' GiB':'—';
+const diskLow=x=>num(x.disk_free)&&(x.disk_free<DISK_LOW_BYTES||num(x.disk_total)&&x.disk_total>0&&x.disk_free<x.disk_total*DISK_LOW);
+const diskUsed=x=>num(x.disk_total)&&num(x.disk_free)?Math.max(0,x.disk_total-x.disk_free):null;
+const memUsed=x=>num(x.mem_total)&&num(x.mem_available)?Math.max(0,x.mem_total-x.mem_available):null;
+function hostBox(){if(!S.features||!S.features.host)return '';const P=HOST[LOOP]||[],x=P[P.length-1],E=HOSTERR[LOOP];
+ if(!x)return `<div id="host"><div class="g"><div class="c s12"><h2>HOST</h2><div class="${E?'amber':'dim'}">${E?esc(E):'reading the host…'}</div></div></div></div>`;
+ const L=Array.isArray(x.load)&&x.load.every(num)?x.load:null,u=memUsed(x),du=diskUsed(x),lp_=[...P].reverse().find(p=>p.cpu_pct!=null),pct=lp_?lp_.cpu_pct:null,on=num(x.cpus)?` on ${esc(x.cpus)} CPU${x.cpus===1?'':'s'}`:'',low=diskLow(x),pc=(a,b)=>num(a)&&num(b)&&b>0?Math.round(a/b*100)+'%':'—';
+ return `<div id="host"><div class="g"><div class="c s4"><h2>${pct!=null?'CPU':'CPU LOAD'}</h2>${pct!=null?`<div class="hv" id="hcpu">${esc(Math.round(pct))}% <span class="dim" style="font-size:14px;font-weight:400">CPU</span></div>
+  <div class="mono dim" id="hload">${L?'load '+esc(L[0].toFixed(2)):'load —'}${on} · 1, 5, 15 min: ${L?L.map(v=>esc(v.toFixed(2))).join(' · '):'—'}</div>`
+  :`<div class="hv" id="hload">${L?esc(L[0].toFixed(2)):'—'}${num(x.cpus)?` <span class="dim" style="font-size:14px;font-weight:400">${on.trim()}</span>`:''}</div>
+  <div class="mono dim">${L?'1, 5, 15 min: '+L.map(v=>esc(v.toFixed(2))).join(' · '):'not reported by this host'}</div>`}<div class="hch" id="chHostLoad"></div></div>
+ <div class="c s4"><h2>MEMORY</h2><div class="hv" id="hmem">${u!=null?esc(gib(u)):'—'} <span class="dim" style="font-size:14px;font-weight:400">used${num(x.mem_total)?' of '+esc(gib(x.mem_total))+(u!=null?' · '+pc(u,x.mem_total)+' used':''):''}</span></div>
+  <div class="mono dim">${num(x.mem_available)?esc(gib(x.mem_available))+' available ('+pc(x.mem_available,x.mem_total)+')':'not reported by this host'}</div><div class="hch" id="chHostMem"></div></div>
+ <div class="c s4"><h2>DISK · LOOP ROOT</h2><div class="hv${low?' amber':''}" id="hdisk">${du!=null?esc(gib(du))+' <span class="dim" style="font-size:14px;font-weight:400">used of '+esc(gib(x.disk_total))+' · '+pc(du,x.disk_total)+' used</span>':'—'}</div>
+  <div class="mono dim${low?' amber':''}" id="hfree">${num(x.disk_free)?esc(gib(x.disk_free))+' free'+(num(x.disk_total)?' ('+pc(x.disk_free,x.disk_total)+')':''):'not reported by this host'}</div>${low?`<div class="warn" id="hlow">Disk space is low on the loop's file system (under ${Math.round(DISK_LOW*100)}% or ${gib(DISK_LOW_BYTES)} free).</div>`:''}<div class="hch" id="chHostDisk"></div></div></div>
+${E?`<div class="cap amber" id="herr" style="margin:-12px 0 18px">${esc(E)}</div>`:''}</div>`}
+function hostRedraw(){const el=$('#host');if(!el)return;el.outerHTML=hostBox();hostCharts()}
+function hostCharts(){if(!window.echarts||!$('#host'))return;const P=HOST[LOOP]||[];if(!P.length)return;const o=hc(),x=P[P.length-1];
+ const line=(id,name,f,unit,mark,max,warn)=>{const el=$('#'+id);if(!el)return;const ch=ec(id),data=P.map(p=>[p.at*1000,f(p)]).filter(d=>num(d[1]));
+  ch.setOption(Object.assign(base(o),{animation:false,grid:{left:4,right:8,top:8,bottom:4,containLabel:true},
+   tooltip:Object.assign(base(o).tooltip,{trigger:'axis',formatter:ps=>`${fmtT(ps[0].value[0],'hm')}<br/><b>${esc(name)}: ${esc(unit(ps[0].value[1]))}</b>`}),   /* unit: a value as the tooltip words it */
+   xAxis:axisX(o,{type:'time',axisLabel:{show:false},axisLine:{show:false}}),
+   yAxis:axisY(o,{type:'value',min:0,max:max!=null?max:undefined,splitNumber:2,axisLabel:{color:o.dm,fontFamily:o.mono,fontSize:9}}),
+   series:[{type:'line',name,data,showSymbol:data.length<2,symbolSize:4,lineStyle:{color:warn?o.am:o.acc,width:1.5},itemStyle:{color:warn?o.am:o.acc},areaStyle:{color:alpha(warn?o.am:o.acc,.12)},
+    markLine:mark?{silent:true,symbol:'none',lineStyle:{color:mark.c||o.dm,type:'dashed',width:1},label:{formatter:mark.l,color:mark.c||o.dm,fontSize:9,position:'insideEndTop'},data:[{yAxis:mark.v}]}:undefined}]}))};
+ const cpus=num(x.cpus)?x.cpus:null,lmax=Math.max(cpus||0,...P.map(p=>Array.isArray(p.load)&&num(p.load[0])?p.load[0]:0))*1.15||1;
+ if(P.some(p=>p.cpu_pct!=null))line('chHostLoad','CPU',p=>p.cpu_pct,v=>Math.round(v)+'%',null,100);   /* CPU % once there is one, else the load */
+ else line('chHostLoad','load (1 min)',p=>Array.isArray(p.load)?p.load[0]:null,v=>Number(v).toFixed(2),cpus?{v:cpus,l:cpus+' CPUs'}:null,Math.ceil(lmax));
+ const G=2**30,u=memUsed;   /* memory and disk in GiB: the axes' unit */
+ line('chHostMem','used',p=>u(p)!=null?u(p)/G:null,v=>gib(v*G),null,num(x.mem_total)?Math.ceil(x.mem_total/G):null);
+ const T=num(x.disk_total)?x.disk_total:null,low=T!=null?(T-Math.max(DISK_LOW_BYTES,T*DISK_LOW))/G:null;   /* used past this: low */
+ line('chHostDisk','used',p=>diskUsed(p)!=null?diskUsed(p)/G:null,v=>gib(v*G),low!=null&&low>0?{v:+low.toFixed(1),l:'low',c:o.am}:null,T!=null?Math.ceil(T/G):null,diskLow(x))}
+/* Desktop notifications (Settings; off by default, kept per browser): while the page is open, one when a loop it watches
+   gets a new blocking escalation to the operator, once per issue, and one when a running loop stops, with its reason, once
+   per stop; never for what the page finds at load or when they are turned on. From each loop's live state: the shown
+   loop's (load()) and, every refresh interval, the others' (/api/<loop>/live with their ETags). Clicking one focuses
+   the tab and opens that loop (its escalation's page). */
+let NOTIFY=LS.get('mtv-notify')==='on',NSEEN={},NETAG={},NBUSY=null;const NDONE=new Set();
+const nPerm=()=>'Notification' in window&&window.isSecureContext?Notification.permission:'unsupported';   /* browsers allow them over https or from localhost */
+function nState(){const p=nPerm();if(p==='unsupported')return 'not available in this browser (it needs https or localhost)';if(!NOTIFY)return 'off';
+ return p==='granted'?'on':p==='denied'?'on, but blocked by the browser: allow notifications for this site':'on, waiting for the browser\'s permission'}
+function setNotify(on){NOTIFY=!!on;LS.set('mtv-notify',NOTIFY?'on':'off');NSEEN={};NETAG={};
+ if(NOTIFY&&nPerm()==='default'){try{Promise.resolve(Notification.requestPermission()).then(()=>{if(view==='settings')render()},()=>{})}catch(e){}}
+ if(NOTIFY){if(S)notice(LOOP,S);notePoll()}if(view==='settings')render()}
+const nName=x=>typeof x.id==='number'?'Issue '+x.id:(((x.title||'').match(/\bESC\d+\b/)||[])[0]||short(x.id));   /* escHead, as plain text */
+function notice(id,d){if(!NOTIFY||!d||!d.loop)return;const name=((LOOPS||[]).find(l=>l.id===id)||{}).name||d.name||id;   /* mtv's name for it, as the switcher's */
+ const blk=(d.escalations||[]).filter(x=>x.assignee_role==='operator'&&x.severity==='blocking'&&(x.status==null||x.status==='open'));
+ const was=NSEEN[id],stopped=!!d.loop.stopped;NSEEN[id]={stopped};
+ for(const x of blk){const k=id+'|'+x.id;if(NDONE.has(k))continue;NDONE.add(k);
+  if(was)notify(`${name}: ${isDoneEsc(x)?'done':'blocking escalation'}`,`${nName(x)}: ${title(x)}`,'mtv-'+k,id,'issue',String(x.id))}
+ if(was&&!was.stopped&&stopped)notify(`${name}: loop stopped`,d.loop.reason?'Reason: '+d.loop.reason:'No reason given.','mtv-'+id+'|stop',id,'dash',null)}
+function notify(t,body,tag,id,v,a){if(!NOTIFY||nPerm()!=='granted')return;
+ try{const n=new Notification('mtv · '+t,{body,tag,icon:'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CjxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSIjMWIyYTRhIi8+CjxjaXJjbGUgY3g9IjEzIiBjeT0iMzIiIHI9IjgiIGZpbGw9IiNmMmE5M2IiLz48Y2lyY2xlIGN4PSI1MSIgY3k9IjMyIiByPSI4IiBmaWxsPSIjZjJhOTNiIi8+CjxjaXJjbGUgY3g9IjEzIiBjeT0iMzIiIHI9IjQiIGZpbGw9IiNmYmUzYjgiLz48Y2lyY2xlIGN4PSI1MSIgY3k9IjMyIiByPSI0IiBmaWxsPSIjZmJlM2I4Ii8+CjxjaXJjbGUgY3g9IjMyIiBjeT0iMzIiIHI9IjIwIiBmaWxsPSIjZjJhOTNiIi8+CjxwYXRoIGQ9Ik0xOSAzM2MwLTkgNi0xMiAxMy02YzctNiAxMy0zIDEzIDZjMCA4LTYgMTMtMTMgMTNzLTEzLTUtMTMtMTN6IiBmaWxsPSIjZmJlM2I4Ii8+CjxjaXJjbGUgY3g9IjI2IiBjeT0iMzEiIHI9IjIuOCIgZmlsbD0iIzFiMmE0YSIvPjxjaXJjbGUgY3g9IjM4IiBjeT0iMzEiIHI9IjIuOCIgZmlsbD0iIzFiMmE0YSIvPgo8cGF0aCBkPSJNMjYgMzlxNiA1IDEyIDAiIHN0cm9rZT0iIzFiMmE0YSIgc3Ryb2tlLXdpZHRoPSIyLjUiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K'});n.onclick=()=>{try{window.focus()}catch(e){}try{n.close()}catch(e){}openFrom(id,v,a)}}catch(e){}}
+function openFrom(id,v,a){if(id===LOOP){go(v,a);return}if(!LOOPS||!LOOPS.some(l=>l.id===id))return;
+ history.pushState(null,'',loopURL(id,hashOf(v,a)));view=v;arg=a;switchLoop(id,true)}
+/* The other loops' live state, one after the other (each a 304 while unchanged). */
+function notePoll(){if(!NOTIFY||!LOOPS||nPerm()!=='granted')return Promise.resolve();return NBUSY||(NBUSY=notePoll_())}   /* one at a time: a call meanwhile gets the running one */
+async function notePoll_(){await null;   /* NBUSY is set before this ends */
+ try{for(const l of LOOPS){if(l.id===LOOP)continue;try{const r=await fetch('/api/'+encodeURIComponent(l.id)+'/live',{cache:'no-store',headers:NETAG[l.id]?{'If-None-Match':NETAG[l.id]}:{}});
+  if(r.status!==200)continue;const d=await r.json();if(l.id===LOOP)continue;   /* shown meanwhile: load() has it */
+  NETAG[l.id]=r.headers.get('ETag')||'';notice(l.id,d)}catch(e){}}}finally{NBUSY=null}}
 function sessTable(rows){const span=sDur,has=f=>rows.some(x=>(x.usage||{})[f]!=null);
  const C=[['agent','duration_ms'],['turns','num_turns'],['in tok','input_tokens'],['out tok','output_tokens']].filter(([,f])=>has(f));
  const n=v=>v==null?'<span class="dim">—</span>':Math.round(v).toLocaleString(),agent=u=>u&&u.duration_ms!=null?secs(u.duration_ms/1000):'<span class="dim">—</span>';
@@ -479,8 +795,9 @@ function stIssues(k,fmt){IF=k==='esc'?{type:fmt>=2?'all':'escalation',status:'op
    (kv's keys are HTML: the role is escaped, and prefixed so that it can't be another key). */
 function otherIssues(rows){const by={};let total=0;for(const r of rows){const k=r.assignee_role?'· to '+esc(r.assignee_role):'· unassigned';(by[k]=by[k]||[]).push(`${Number(r.count)||0} ${esc(r.type)}`);total+=Number(r.count)||0}
  return Object.assign({'other open issues':esc(String(total))},...Object.keys(by).map(k=>({[k]:by[k].join(', ')})))}
-/* `10km status --json` (format 1 or 2, 10km's docs/usage.md "Status as JSON"; 2: escalations are every
-   open issue assigned to the operator, each with its type, and other_issues replaces other_escalations and backlog_open): times are ISO, durations seconds,
+/* `10km status --json` (format 1, 2 or 3, 10km's docs/usage.md "Status as JSON"; 2: escalations are every
+   open issue assigned to the operator, each with its type, and other_issues replaces other_escalations and backlog_open;
+   3: schedules, each with when it is next due and its last run, where audits were): times are ISO, durations seconds,
    "ago" is generated_at minus the time. Fields may be added: read each defensively. */
 function statusPage(G){const now=ts(G.generated_at),L=G.loop||{},D=G.dispatcher||{},B=G.budget,C=G.cycle,SS=G.sessions||{},act=SS.active||[],ina=SS.inactive||[],SEV=['blocking','high','low'];
  const ago_=t=>t&&now?secs((now-ts(t))/1000)+' ago':'—',sd=v=>v==null?'—':secs(v),tag=x=>`<span class="tag ${esc(x)}">${esc(x)}</span>`,n=v=>esc(String(v??'—'));
@@ -489,7 +806,7 @@ function statusPage(G){const now=ts(G.generated_at),L=G.loop||{},D=G.dispatcher|
  const amt=v=>B.unit==='dollars'?'$'+Number(v).toFixed(2):Math.round(Number(v)*10)/10;
  const budget=B==null?'<span class="dim">none set</span>':!B.valid?`<span class="amber">${esc(B.error||'not valid')}</span> <span class="dim">(from ${esc(B.source||'?')}; not checked)</span>`
   :`${amt(B.spent)} of ${amt(B.total)}${B.unit==='dollars'?'':' '+esc(B.unit)} spent (${n(B.percent)}%)${B.dollars_not_counted?' <span class="dim">· some runs report credits; dollars are not counted</span>':''}`;
- const lp=D.last_pass,rl=D.run_loop||{},esc_=G.escalations||[],ans=G.answered||[],repos=G.repos||[],au=G.audits||{};
+ const lp=D.last_pass,rl=D.run_loop||{},esc_=G.escalations||[],ans=G.answered||[],repos=G.repos||[],sch=Array.isArray(G.schedules)?G.schedules:null;
  const row=(x,what)=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0" data-id="${esc(x.id)}" onclick="go('issue',this.dataset.id)"><span><b class="mono">${escId(x)}</b> ${typeTag(x)}${esc(title(x))} <span class="dim">· ${what}</span></span>${tag(x.severity)}</div>`;
  return `${D.overdue?`<div class="warn">Dispatcher OVERDUE: no pass within DISPATCH_INTERVAL (${n(D.interval_secs)}s) on a loop that isn't stopped. Run 10km start, or check your scheduler.</div>`:''}
  <div class="g" id="stloop"><div class="c s6"><h2>LOOP</h2>${kv({state:L.stopped?`<span class="${stopCls(L)}" id="ststate">stopped</span>${L.reason?' ('+esc(L.reason)+')':''}`:'<span class="lime">running</span>',phase:n(L.phase),cycle:n(L.cycle),budget})}</div>
@@ -500,14 +817,61 @@ function statusPage(G){const now=ts(G.generated_at),L=G.loop||{},D=G.dispatcher|
   ${ina.length?`<h2 style="margin-top:14px">WAITING TO BE CURATED OR CLOSED · ${ina.length}</h2><table><tr><th>session</th><th>role</th><th>cycle</th><th>status</th>${thT('started')}<th>ran</th></tr>${ina.map(x=>`<tr class="r" tabindex="0" data-name="${esc(x.name)}" onclick="go('session',this.dataset.name)"><td>${esc(x.name)}</td><td>${esc(x.role)}</td><td>${n(x.cycle)}</td><td>${esc(x.status)}</td><td>${when(x.started_at)}</td><td class="n">${sd(x.ran_secs)}</td></tr>`).join('')}</table>`:''}</div></div>
  <div class="g"><div class="c s6" id="stesc"><h2>ESCALATIONS TO YOU · ${esc_.length+cnt(G.escalations_more)}</h2>${esc_.length?esc_.map(x=>row(x,`raised ${dt(x.created_at)}, open for ${sd(x.open_secs)}`)).join(''):'<div class="dim">None.</div>'}${more(G.escalations_more,'esc')}</div>
  <div class="c s6" id="stans"><h2>ANSWERED, FOR YOU TO RESOLVE · ${ans.length+cnt(G.answered_more)}</h2>${ans.length?ans.map(x=>row(x,`${x.type&&x.type!=='escalation'?'':esc(x.type||'')+' '}answered ${dt(x.answered_at)}, ${ago_(x.answered_at)}`)).join(''):'<div class="dim">None.</div>'}${more(G.answered_more,'ans')}
-  <h2 style="margin-top:14px">COUNTS</h2>${kv(Object.assign(Array.isArray(G.other_issues)?otherIssues(G.other_issues):{'escalations to other roles':n(G.other_escalations),'open backlog items':n(G.backlog_open)},{audits:n(au.count)+(au.last_at?` <span class="dim">· last ${dt(au.last_at)}, ${ago_(au.last_at)}</span>`:'')}))}</div></div>
+  <h2 style="margin-top:14px">COUNTS</h2>${kv(Array.isArray(G.other_issues)?otherIssues(G.other_issues):{'escalations to other roles':n(G.other_escalations),'open backlog items':n(G.backlog_open)})}
+  ${sch?`<h2 style="margin-top:14px">SCHEDULES · ${sch.length}</h2><div id="stsched">${sch.length?sch.map(x=>`<div class="lrow" tabindex="0" role="link" style="cursor:pointer;padding:5px 0;grid-template-columns:minmax(0,1fr) auto" data-n="${esc(x.name)}" onclick="go('schedules',this.dataset.n)"><span><b class="mono">${esc(x.name)}</b> <span class="dim">· ${!x.enabled?'disabled':x.due_at?'due '+dt(x.due_at):'due after cycles'}${x.last_at?`, last ${dt(x.last_at)}, ${ago_(x.last_at)}`:''}${Number(x.open_issues)?` · ${Number(x.open_issues)} open issue${Number(x.open_issues)===1?'':'s'} assigned`:''}</span></span>${tag(x.last_status||'never run')}</div>`).join(''):'<div class="dim">None.</div>'}</div>`:''}</div></div>
  <div class="g"><div class="c s12" id="strepos"><h2>REPOSITORIES</h2>${repos.length?`<table><tr><th>repo</th><th>branch</th><th>commit</th>${thT('when')}<th>message</th></tr>${repos.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.branch||'—')}</td><td>${esc(r.commit||'—')}</td><td>${r.committed_at?when(r.committed_at):'—'}</td><td style="font-family:var(--page-sans);white-space:normal">${r.commit?esc(r.subject||''):'<span class="dim">(no commits)</span>'}</td></tr>`).join('')}</table>`:'<div class="dim">No repositories.</div>'}</div></div>
  <div class="cap mono" id="stver">${esc(tkv(G.version&&{version:G.version.tenkm,commit:G.version.commit}))}</div>`}
-async function loadLog(n){const r=await api('/api/log?session='+encodeURIComponent(n));const el=$('#alog');if(!el)return;const l=r.events||[];
- if(!r.exists){el.innerHTML='<span class="dim">No agent.log: the session\'s folder has been removed.</span>';return}
- el.innerHTML=(r.truncated?'<div class="dim">(showing the end of a large log)</div>':'')+(l.length?l.map(e=>`<div class="${esc(e.k)}">${e.k==='tool'?'▸ ':e.k==='result'?'■ result'+(e.cost!=null?` · $${Number(e.cost).toFixed(2)} · ${esc(e.turns)} turns`:'')+'\n':''}${e.k==='say'||e.k==='result'?`<div class="md">${md(e.t)}</div>`:esc(e.t)}</div>`).join(''):'<span class="dim">(empty)</span>');el.scrollTop=1e9}
+/* A session's agent.log, read after each render of its page: shown at once from LOGH, the last one read (one entry: the
+   shown session's, by loop and session; a re-render never blanks it), then replaced by the new one; an answer for a page no
+   longer shown is only kept. A failed read (an error, the loop unavailable) is not kept: it is shown only when no log is. */
+let LOGH={};
+async function loadLog(n){const lp=LOOP,k=lp+'|'+n;let r;try{r=await api('/api/log?session='+encodeURIComponent(n))}catch(e){r={error:String(e&&e.message||e)}}
+ const shown=()=>{const el=$('#alog');return el&&lp===LOOP&&view==='session'&&String(arg)===String(n)?el:null};
+ if(!r||r.error||!Array.isArray(r.events)){const el=shown();if(el&&LOGH[k]==null)el.innerHTML=`<span class="amber">agent.log: ${esc(r&&r.error||'no answer from the loop')}</span>`;return}
+ const l=r.events;
+ const h=!r.exists?'<span class="dim">No agent.log: the session\'s folder has been removed.</span>':(r.truncated?'<div class="dim">(showing the end of a large log)</div>':'')+(l.length?l.map(e=>`<div class="${esc(e.k)}">${e.k==='tool'?'▸ ':e.k==='result'?'■ result'+(e.cost!=null?` · $${Number(e.cost).toFixed(2)} · ${esc(e.turns)} turns`:'')+'\n':''}${e.k==='say'||e.k==='result'?`<div class="md">${md(e.t)}</div>`:esc(e.t)}</div>`).join(''):'<span class="dim">(empty)</span>');
+ LOGH={[k]:h};const el=shown();if(!el)return;el.innerHTML=h;if(r.exists)el.scrollTop=1e9}
 const sessSt=()=>(S.actions.sessions)||{enabled:false,reason:S.actions.reason||'Read-only.'};
 const shq=t=>/^[A-Za-z0-9._\/=:@%+-]+$/.test(t)?t:"'"+String(t).replace(/'/g,"'\\''")+"'";
+/* Schedules (10km after 0.4): whether the page may run them now and change their times, prompt, timezone, time-out and
+   enabled (actions on and the loop's schedule tools). It never creates one: an operator session does. */
+/* A session's role (10km after 0.4) is a fixed role or a schedule's name, for its runs. ROLES(): the fixed roles, then
+   the loop's schedules; on a loop whose 10km has no schedules, the fixed roles and its Auditor's role. */
+const FIXED_ROLES=['planner','worker','curator','operator'];
+function ROLES(){const R=get('sch','/api/schedules'),rows=(R&&R.rows)||[];
+ return [...new Set([...FIXED_ROLES,...(R&&R.unsupported?['auditor']:rows.map(r=>r.name))])]}
+const schSt=()=>S.actions.schedules||{enabled:false,reason:S.actions.reason||'Read-only.'};
+let SED=null;  /* the schedule being edited: {orig: its row; the form's fields} */
+function schRow(r,a,on){const tz=r.timezone?esc(r.timezone):'UTC',st=r.last_status;
+ const due=!r.enabled?'—':r.due_at?dt(r.due_at)+(ts(r.due_at)<Date.now()?' <span class="tag active">due</span>':''):r.times.some(t=>/^@cycles\b/.test(t))?'<span class="dim">after cycles</span>':'—';
+ const last=r.last_session?link('session',r.last_session,r.last_started_at?dt(r.last_started_at):r.last_session):'<span class="dim">never run</span>';
+ const how=st?`<span class="tag ${esc(st)}">${esc(st)}</span> ${sDur({started_at:r.last_started_at,ended_at:r.last_ended_at,status:st})}`:r.last_session?'<span class="dim">record removed</span>':'—';
+ return `<tr class="${sameId(a,r.name)?'on':''}" data-n="${esc(r.name)}"><td><b>${esc(r.name)}</b><br><a href="#/sessions" class="dim" style="font-size:11px;white-space:nowrap" data-n="${esc(r.name)}" onclick="schSessions(this.dataset.n);return false">its sessions →</a></td>
+  <td>${r.times.map(esc).join('<br>')||'—'}<br><span class="dim">${tz}</span></td><td class="wrap"><span class="mono">${esc(clip(r.prompt,160))}</span></td><td><span class="tag ${r.enabled?'active':''}">${r.enabled?'enabled':'disabled'}</span></td>
+  <td>${due}</td><td>${last}</td><td>${how}</td>${on?`<td style="white-space:nowrap"><button class="b" data-n="${esc(r.name)}" onclick="schRun(this.dataset.n)">run now</button><button class="b" data-n="${esc(r.name)}" onclick="schEdit(this.dataset.n)">edit</button></td>`:''}</tr>${SED&&SED.orig.name===r.name?`<tr><td colspan="${on?8:7}">${schForm()}</td></tr>`:''}`}
+function schSessions(n){SF={role:n,status:'all',closed:'all',q:'',off:0};go('sessions')}  /* a schedule's runs: its name is their role */
+function schRows(){const e=C[LOOP+'|sch'];return (e&&e.data&&e.data.rows)||[]}
+function schEdit(n){const o=schRows().find(r=>r.name===n);if(!o)return;
+ SED={orig:o,times:o.times.join('\n'),prompt:o.prompt||'',tz:o.timezone||'',timeout:o.timeout!=null?String(o.timeout):'',enabled:!!o.enabled};
+ render();const f=$('#schform');if(f)f.scrollIntoView({block:'nearest'})}
+function schForm(){const e=SED,o=e.orig;
+ return `<div id="schform"><h2>EDIT SCHEDULE ${esc(o.name)}</h2>
+ <label>TIMES, ONE PER LINE (ANY OF THEM FIRES)</label><textarea id="sf-times" style="min-height:60px" oninput="SED.times=this.value" placeholder="0 7 * * 1 (5-field cron), @daily, @hourly, @weekly, @monthly, @cycles 5">${esc(e.times)}</textarea>
+ <label>TIMEZONE</label><input id="sf-tz" value="${esc(e.tz)}" placeholder="UTC when blank, or an IANA name such as Europe/Oslo" oninput="SED.tz=this.value">
+ <label>TIME-OUT, SECONDS</label><input id="sf-timeout" type="number" min="1" step="1" value="${esc(e.timeout)}" placeholder="blank: none (the role's)" oninput="SED.timeout=this.value" style="max-width:220px">
+ <label style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" id="sf-en" style="width:auto" ${e.enabled?'checked':''} onchange="SED.enabled=this.checked">ENABLED</label>
+ <label>PROMPT FILE</label><input id="sf-prompt" value="${esc(e.prompt)}" placeholder="prompts/review.md: a file in the loop repo" oninput="SED.prompt=this.value">
+ <div style="margin-top:14px"><button class="b p" id="sf-save" onclick="schSave()">save</button><button class="b" onclick="SED=null;render()">cancel</button></div></div>`}
+async function schSave(){const e=SED,o=e.orig,times=e.times.split('\n').map(x=>x.trim()).filter(Boolean),prompt=e.prompt.trim(),tz=e.tz.trim(),to=String(e.timeout).trim();
+ if(!times.length){toast('Give it at least one time');return}if(!prompt){toast('Give it a prompt file');return}if(to&&!/^[1-9]\d*$/.test(to)){toast('The time-out is a whole number of seconds');return}
+  const f={};if(times.join('\n')!==o.times.join('\n'))f.times=times;if(prompt!==(o.prompt||''))f.prompt=prompt;if(tz!==(o.timezone||''))f.timezone=tz||null;if((to?+to:null)!==(o.timeout??null))f.timeout=to?+to:null;if(!!e.enabled!==!!o.enabled)f.enabled=!!e.enabled;
+ if(!Object.keys(f).length){toast('Nothing changed');return}
+ const what=Object.entries(f).map(([k,v])=>`${k}: ${k==='times'?v.join(', '):v==null?(k==='timezone'?'UTC':"none (the role's)"):v}`).join('\n');
+ if(!confirm(`Change schedule ${o.name}?\n\n${what}${f.times||'timezone' in f?'\n\nA change of times or timezone sets when it is next due from now.':''}\n\nThe previous values are not kept.\n\nRuns: msm schedule update ${shq(o.name)} ${shq(JSON.stringify(f))}`))return;
+ const r=await act('schedule-update',Object.assign({name:o.name},f),'schedule '+o.name+' changed');
+ if(r.error)return;if(r.code===0){SED=null;delete C[LOOP+'|sch'];render()}else showOut('output',(r.out||'')+(r.err||''))}
+async function schRun(n){if(!confirm(`Run schedule ${n} once, now?\n\nIt is made due now and starts when a free place allows, after any open run of it. It starts only while the loop runs. Then it keeps its times. A started run can't be taken back.\n\nRuns: 10km schedule run ${shq(n)}`))return;
+ const r=await act('schedule-run',{name:n},'schedule '+n+' due now');if(!r.error&&r.code!==0)showOut('output',(r.out||'')+(r.err||''))}
 let LK=LS.get('mtv-lk')==='term'?'term':'one';
 function setLK(k){const u=$('#u');if(u&&u.value.trim())LS.set('mtv-user',u.value.trim());LK=k;LS.set('mtv-lk',k);render()}
 /* The new terminal's size: what fits the session page's terminal box, roughly; the page fits it exactly. */
@@ -646,7 +1010,7 @@ function termBar(T){if(!T||!T.box)return;const tt=TT(),q=s=>T.box.querySelector(
  const rs=q('#trestart');rs.style.display=exited&&termActive(T)?'':'none';rs.disabled=!tt.enabled;rs.title=tt.enabled?'':tt.reason;
  if(T.x&&T.x.options)T.x.options.disableStdin=!T.writer||done}
 function tcard(k,p){const on=document.body.dataset.theme===k?' on':'';return `<button class="tc${on}" onclick="theme('${k}')"><div class="pv" style="background:${p[0]}"><div class="sb" style="background:${p[1]}"><i style="background:${p[3]};width:80%"></i><i style="background:${p[2]};opacity:.35;width:60%"></i><i style="background:${p[2]};opacity:.35;width:70%"></i><i style="background:${p[4]};width:45%"></i></div><div class="mn"><i style="background:${p[2]};width:70%;height:8px"></i><i style="background:${p[2]};opacity:.3;width:90%"></i><i style="background:${p[3]};width:40%;height:12px;margin-top:8px"></i></div></div><div class="nm">${k}<span>${p[3]}</span></div></button>`}
-function theme(k){document.body.dataset.theme=k;LS.set('mtv-theme',k);if(TERM&&TERM.x)TERM.x.options.theme=termTheme();if(S&&['settings','metrics','cycle'].includes(view))render()}
+function theme(k){document.body.dataset.theme=k;LS.set('mtv-theme',k);if(TERM&&TERM.x)TERM.x.options.theme=termTheme();if(S&&['settings','metrics','cycle','dash'].includes(view))render()}
 /* The terminal in the page's theme: its panel colour, text, accent cursor and selection; on light themes,
    ANSI colours dark enough to read on a light background (xterm's own suit dark ones). */
 const ANSI_LIGHT={black:'#24292f',red:'#cf222e',green:'#116329',yellow:'#7d4e00',blue:'#0969da',magenta:'#8250df',cyan:'#1b7c83',white:'#57606a',
@@ -654,7 +1018,7 @@ const ANSI_LIGHT={black:'#24292f',red:'#cf222e',green:'#116329',yellow:'#7d4e00'
 function termTheme(){const k=document.body.dataset.theme,light=!!TH.light[k],p=TH.light[k]||TH.dark[k]||TH.dark.Midnight;
  return Object.assign({background:p[1],foreground:p[2],cursor:p[3],cursorAccent:p[1],selectionBackground:p[3]+'40'},light?ANSI_LIGHT:{})}
 function autoTheme(){theme(matchMedia('(prefers-color-scheme: dark)').matches?'Midnight':'Ledger')}
-let REF=+(LS.get('mtv-refresh')||10),timer;function setRefresh(v){REF=v;LS.set('mtv-refresh',v);clearInterval(timer);timer=setInterval(()=>{load();liveLog()},REF*1000)}
+let REF=+(LS.get('mtv-refresh')||10),timer;function setRefresh(v){REF=v;LS.set('mtv-refresh',v);clearInterval(timer);timer=setInterval(()=>{load();liveLog();notePoll();hostPoll()},REF*1000)}
 function recent(){const lim=Date.now()-3*3600e3;const m={};
  (S.recent_usage||[]).forEach(u=>{const end=ts(u.recorded_at);if(!end||end<lim)return;m[u.session]={n:u.session,role:u.role,s:+end-(u.duration_ms||0),e:+end,active:false}});
  S.sessions.forEach(s=>{const st=+ts(s.started_at),en=s.status==='active'?Date.now():+ts(s.ended_at);if(en<lim)return;m[s.name]={n:s.name,role:s.role,s:m[s.name]?.s||st,e:s.status==='active'?Date.now():(m[s.name]?.e||en),active:s.status==='active'}});
@@ -665,7 +1029,8 @@ function sideSet(c){const a=$('.app'),b=$('#sidetog');a.classList.toggle('coll',
 function sideTog(){const c=!$('.app').classList.contains('coll');LS.set('mtv-side',c?'collapsed':'open');sideSet(c);dispatchEvent(new Event('resize'))}   /* charts and the terminal refit to the new width */
 function hc(){const cs=getComputedStyle(document.body),c=v=>cs.getPropertyValue(v).trim();return {acc:c('--page-lime'),am:c('--page-amber'),tx:c('--page-bone'),dm:c('--page-dim'),ln:c('--page-line'),l3:c('--page-ink3'),bg:c('--page-ink'),bar:c('--page-bar')||c('--page-line'),mono:c('--page-mono'),sans:c('--page-sans')}}
 /* ECharts helpers: one instance per container, disposed on re-render; resize with the window. */
-const EC={};function ec(id){const el=document.getElementById(id);if(!el||!window.echarts)return null;const old=echarts.getInstanceByDom(el);if(old)old.dispose();const ch=echarts.init(el,null,{renderer:'canvas'});EC[id]=ch;return ch}
+const EC={};function ec(id){const el=document.getElementById(id);if(!el||!window.echarts)return null;const old=echarts.getInstanceByDom(el);if(old)old.dispose();
+ if(EC[id]&&!EC[id].isDisposed())EC[id].dispose();   /* its element replaced by a re-render: still registered, so disposed here */const ch=echarts.init(el,null,{renderer:'canvas'});EC[id]=ch;return ch}
 addEventListener('resize',()=>{for(const k in EC){try{EC[k].resize()}catch(e){}}});
 function alpha(hex,a){const m=/^#?([0-9a-f]{6})$/i.exec(hex.trim());if(!m)return hex;const n=parseInt(m[1],16);return `rgba(${n>>16},${n>>8&255},${n&255},${a})`}
 const pad=n=>String(n).padStart(2,'0'),MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],MONL=['January','February','March','April','May','June','July','August','September','October','November','December'],DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
@@ -757,8 +1122,9 @@ function charts(){if(!window.echarts||!$('#chTasks'))return;const M=C[LOOP+'|m:'
     label:{show:true,position:'right',formatter:p=>money(roles[p.dataIndex][1],roles[p.dataIndex][2]),color:o.tx,fontFamily:o.mono,fontSize:11}}]:[])]}));
  timeChart(o)}
 function laneOf(r){if(r.role!=='worker')return r.role;const m=/worker(\d+)/.exec(r.n||'');return m?'worker '+m[1]:'worker'}
-function lanes(R){const order=['planner','worker','curator','auditor','operator'];const L=[...new Set(R.map(laneOf))];
- return L.sort((a,b)=>{const ra=order.indexOf(a.split(' ')[0]),rb=order.indexOf(b.split(' ')[0]);return ra-rb||((+a.split(' ')[1]||0)-(+b.split(' ')[1]||0))})}
+function lanes(R){const order=ROLES(),at=l=>{const i=order.indexOf(l.startsWith('worker ')?'worker':l);return i<0?order.length:i};
+ const L=[...new Set(R.map(laneOf))];   /* known roles in ROLES()'s order, then any other (by name) */
+ return L.sort((a,b)=>at(a)-at(b)||(at(a)===order.length?(a<b?-1:a>b?1:0):0)||((+a.split(' ')[1]||0)-(+b.split(' ')[1]||0)))}
 function timeChart(o){drawDensity();const T=C[LOOP+'|tl:'+twKey()]&&C[LOOP+'|tl:'+twKey()].data;if(!window.echarts||!T||!T.rows||!T.rows.length||!$('#chTime'))return;o=o||hc();const R=T.rows,byRole=true;
  const roles=lanes(R);const cats=byRole?roles:R.map(r=>r.n);
  const now=Date.now(),end=tuCur()*1000,lo=tfCur()*1000,hi=end+Math.max(30e3,(end-lo)*.01);
@@ -784,5 +1150,5 @@ function cycleChart(id){const c=C[LOOP+'|c:'+id]&&C[LOOP+'|c:'+id].data;if(!wind
  ch.on('click',p=>go('session',us[p.dataIndex].session))}
 document.body.dataset.theme=(t=>TH.light[t]||TH.dark[t]?t:'Ledger')(LS.get('mtv-theme'));sideSet(LS.get('mtv-side')==='collapsed');
 const _r=render;render=function(){_r();if(view==='status'&&STATUS_R==null&&!STATUS_BUSY)refreshStatus()};
-load('init');setRefresh(REF);
+load('init').then(()=>notePoll());setRefresh(REF);
 </script></body></html>
